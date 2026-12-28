@@ -167,10 +167,10 @@ function sheetTrade(x){
  '<details><summary>Completar detalles pendientes</summary>'+form('extra',sections(x,true)+photo,'Añadir a la ficha')+'</details>')
 }
 function quick(){
- let t=theses().find(x=>x.id===selected),last=local().findLast(x=>x.kind==='plan'&&x.capture==='Rápida'),asset=launchPair||t?.asset||last?.asset||'EURUSD',account=last?.account||getAccounts()[0]?.name||'Demo'
- return card('Registro rápido',`<p>Pega los niveles o escríbelos. Puedes guardar solo el plan o registrar una apertura ya ejecutada. El registro no envía órdenes.</p>
+ let t=theses().find(x=>x.id===selected),last=local().findLast(x=>x.kind==='plan'&&x.capture==='Rápida'),asset=launchPair||t?.asset||last?.asset||'EURUSD',account=last?.account||(scope==='Real'?'':scope==='Forward'?'Demo':'Histórico')
+ return card('Registro rápido',`<p>Pega los niveles o escríbelos. Puedes guardar solo el plan o registrar una apertura ya ejecutada. Las marcas verdes indican valores sugeridos. Verifica la cuenta y agrupa con la misma idea todos los reintentos. El registro no envía órdenes.</p>
  <label>Pegado rápido · par, entrada, stop y objetivo<input id="jp-paste" placeholder="EURUSD 1.0820 1.0800 1.0860"></label>`+
- form('quick',field('asset','Instrumento',asset,'text',true)+field('account','Cuenta',account,'text',true)+field('state','Registro','',['Plan pendiente','Ya ejecutada'])+
+ form('quick',field('asset','Instrumento',asset,'text',true)+field('account','Cuenta',account,'text',true).replace('<input ','<input list="jr-accounts" ')+`<datalist id="jr-accounts">${[...new Set([...getAccounts().map(a=>a.name),...local().filter(a=>a.account).map(a=>a.account)])].map(v=>'<option value="'+e(v)+'"></option>').join('')}</datalist>`+field('state','Registro','',['Plan pendiente','Ya ejecutada'])+
  num('entry','Entrada')+num('sl','Stop inicial')+num('tp','Objetivo')+num('risk','Riesgo inicial en dinero')+dt('start','Inicio · Bogotá')+field('idea','Idea compartida · agrupa reintentos')+field('ticket','Ticket MT5 · para vincular cierre')+
  '<div id="jcalc"></div><details><summary>Contexto automático y ajustes</summary><div class="jg">'+field('link','Tesis vinculada','',[['','Sin vincular'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+num('pip','Tamaño del pip','',false)+num('lots','Lotes','',false)+num('base','Saldo inicial semanal','',false)+num('monthBase','Saldo inicial mensual','',false)+dt('until','Fin de observación',shift(now(),24))+'</div><div id="jsource"></div></details>'+sections()+photo,'Guardar registro'))
 }
@@ -188,17 +188,17 @@ function populate(f,reset=false){
  put('base',last&&deskWeek(last.start.slice(0,10))===deskWeek(start.slice(0,10))?last.base:'')
  put('monthBase',last&&last.start.slice(0,7)===start.slice(0,7)?last.monthBase:'')
  put('idea',t?.origin||t?.parent||t?.id||'')
- put('pip',/JPY/.test(asset)?.01:/^(EUR|USD|GBP|CAD|AUD|NZD|CHF)[A-Z]{3}/.test(asset)?.0001:'')
+ put('pip',/^XAUUSD/.test(asset)?'':/JPY/.test(asset)?.01:/^(EUR|USD|GBP|CAD|AUD|NZD|CHF)[A-Z]{3}/.test(asset)?.0001:'')
  put('until',shift(start,24))
  let p=Object.fromEntries(new FormData(f));p.side=+p.entry>+p.sl?'buy':'sell'
  let base=+p.base>0&&+p.monthBase>0
  p.pct=100*p.risk/p.base
- let info=[d.model,d.news,d.biasA,d.biasB,t?'Tesis vinculada':'',base?'Saldos cargados':''].filter(Boolean)
+ let info=[b.model.value,b.news.value,b.biasA.value,b.biasB.value,t?'Tesis vinculada':'',base?'Saldos cargados':''].filter(Boolean)
  $('jsource').textContent=ok?'Mesa de '+weekID+' · '+(d.why||'Sin escenario escrito'):'Sin copia de la mesa actual para otra fecha.'
  $('jcalc').textContent=(valid({...p,risk:1})?(p.side==='buy'?'Compra':'Venta')+' · '+n(Math.abs((p.tp-p.entry)/(p.entry-p.sl)))+'R':'Indica niveles válidos')+'   /   '+(info.join(' · ')||'Sin contexto vinculado')+'   /   '+(base&&p.risk?'Límite estimado '+n(risk(p).cap)+'%':'Faltan saldos para revisar límites')
 }
 function exportRows(){
- let a=trades().map(x=>({...x,...autoData(x),events:JSON.stringify(x.history.filter(y=>y.kind==='event').map(({photo,...r})=>r)),context:JSON.stringify(x.snapshot)}))
+ let a=trades().map(x=>({...x,...autoData(x),discardReason:x.miss?.reason,planAt:x.plan.at,plannedEntry:x.plan.entry,plannedTime:x.plan.start,events:JSON.stringify(x.history.filter(y=>y.kind==='event').map(({photo,...r})=>r)),context:JSON.stringify(x.snapshot)}))
  let cols=[...new Set(a.flatMap(x=>Object.keys(x)))].filter(k=>!['photo','snapshot','plan','history','miss'].includes(k))
  const cell=v=>{let t=String(v??'');if(/^\s*[=+@\x2d]/.test(t)&&!isFinite(+t))t="'"+t;return '"'+t.replaceAll('"','""')+'"'}
  download('Journal-'+scope+'.csv','\uFEFF'+[cols,...a.map(x=>cols.map(k=>x[k]))].map(row=>row.map(cell).join(',')).join('\r\n'))
@@ -230,11 +230,11 @@ function macro(){
 const detail=x=>'<details><summary>Ficha completa</summary><pre>'+e(JSON.stringify(x,(k,v)=>['photo','history','plan'].includes(k)?undefined:v,2))+'</pre></details>'
 const photo='<label>Captura opcional · PNG/JPEG<input type="file" accept="image/png,image/jpeg" name="photo"></label>'
 function planner(){
- let t=theses().find(x=>x.id===selected)||{},a=getAccounts()[0],align=['Neutral','Confirma','Contradice']
+ let t=theses().find(x=>x.id===selected)||{},a=getAccounts()[0],align=['','Neutral','Confirma','Contradice']
  return btn('Usar registro rápido','tab',9)+card('01   /   Tesis, cuenta y exposición',`<p>Manual 1.0 con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
- form('plan',field('link','Tesis',t.id,[['','Independiente'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+field('account','Cuenta · una moneda',a?.name||'Demo','text',true)+field('idea','Idea compartida entre pares',t.origin||t.parent||t.id||'','text',true)+num('base','Saldo inicial semanal',a?.size)+num('monthBase','Saldo inicial mensual',a?.size)+num('pct','Riesgo %',.25)+field('asset','Símbolo',t.asset||'EURUSD','text',true)+field('side','Dirección',t.side,['buy','sell'])+dt('start','Inicio previsto')+dt('until','Fin del escenario',shift(now(),24))+field('eventAt','Cierre previo al dato','', 'datetime-local')+num('atr','ATR en precio · opcional','',false)+field('model','Modelo',t.model,models)+field('confidence','Convicción',t.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('news','Catalizador',t.news)+
- '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',types)+field('tf','Marco','M5',['M1','M3','M5','M15','M30','H1'])+field('session','Sesión','Nueva York',['Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
- '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['Planificada','Espontánea'])+field('manual','Manual','1.0')+photo,'Guardar plan'))
+ form('plan',field('link','Tesis',t.id,[['','Independiente'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+field('account','Cuenta · una moneda',scope==='Real'?'':scope==='Forward'?'Demo':'Histórico','text',true)+field('idea','Idea compartida entre pares',t.origin||t.parent||t.id||'','text',true)+num('base','Saldo inicial semanal','')+num('monthBase','Saldo inicial mensual','')+num('pct','Riesgo %',.25)+field('asset','Símbolo',t.asset||'EURUSD','text',true)+field('side','Dirección',t.side,['buy','sell'])+dt('start','Inicio previsto')+dt('until','Fin del escenario',shift(now(),24))+field('eventAt','Cierre previo al dato','', 'datetime-local')+num('atr','ATR en precio · opcional','',false)+field('model','Modelo',t.model,['',...models])+field('confidence','Convicción',t.confidence||'',['',1,2,3,4,5,6,7,8,9,10])+field('news','Catalizador',t.news)+
+ '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',['',...types])+field('tf','Marco','',['','M1','M3','M5','M15','M30','H1'])+field('session','Sesión','',['','Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['','Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
+ '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['','Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['','Planificada','Espontánea'])+field('manual','Manual','1.0')+photo,'Guardar plan'))
 }
 function excursions(x){
  let a=path(x,prices[x.asset]||[],x.end),d=Math.abs(x.entry-x.sl)
@@ -351,6 +351,7 @@ async function submit(f){
  await save(wrap('close',p));focusTrade=parent;return 'Cierre registrado · '+n(p.pnl/(x.initialExposure||x.risk))+'R'
  }
  if(k==='quick'){
+ check(p.account.trim()&&p.asset,'Revisa la cuenta y el instrumento.')
  let paste=$('jp-paste')
  if(paste?.value)check(paste.dataset.valid==='1','Corrige el texto pegado o vacíalo.')
  p.side=+p.entry>+p.sl?'buy':'sell'
