@@ -1626,6 +1626,7 @@ body .workspace-simple{width:min(100%,var(--max))!important}
 }
 
 </style>
+<link rel="stylesheet" href="journal.css">
 </head>
 <body>
 
@@ -3549,7 +3550,7 @@ function openPromptPreviewModal(prompt, asset, kind = "full") {
 // TRADING JOURNAL PRO
 // ============================================================
 const JP_STATE = {
-  view: "journal",       // 'journal' | 'metrics' | 'accounts'
+  view: "research",       // 'journal' | 'metrics' | 'accounts'
   filter: { accountId: "all", side: "all", outcome: "all", q: "" },
   form: {
     id: null, // null = creando; si hay valor, es edición
@@ -3610,6 +3611,7 @@ function renderJournalPro() {
         </div>
       </div>
       <div class="jp-tabs">
+        <button class="jp-tab ${JP_STATE.view === 'research' ? 'active' : ''}" data-view="research">Investigación</button>
         <button class="jp-tab ${JP_STATE.view === 'journal' ? 'active' : ''}" data-view="journal">📝 Journal</button>
         <button class="jp-tab ${JP_STATE.view === 'metrics' ? 'active' : ''}" data-view="metrics">📊 Métricas</button>
         <button class="jp-tab ${JP_STATE.view === 'accounts' ? 'active' : ''}" data-view="accounts">🏦 Cuentas</button>
@@ -3620,6 +3622,7 @@ function renderJournalPro() {
       </div>
     </div>
     <div class="jp-body">
+      ${JP_STATE.view === "research" ? '<div id="jr-root"></div>' : ""}
       <div class="jp-panel ${JP_STATE.view === 'journal' ? 'active' : ''}" id="jp-panel-journal">
         ${renderJournalPanel(trades, accounts)}
       </div>
@@ -3643,6 +3646,7 @@ function renderJournalPro() {
   document.getElementById("jp-close").addEventListener("click", closeJournalPro);
   document.getElementById("jp-export").addEventListener("click", exportTradesCSV);
 
+  if(JP_STATE.view==="research") JPResearch.mount(document.getElementById("jr-root"));
   // --- Bindings por panel ---
   if (JP_STATE.view === "journal") bindJournalPanel();
   if (JP_STATE.view === "metrics") renderMetricsCharts(trades);
@@ -6114,5 +6118,6 @@ function importDialog(){
 }
 
 </script>
+<script src="journal.js"></script>
 </body>
 </html>

@@ -1,0 +1,13 @@
+.jr{max-width:1370px;margin:auto;color:#dae5f2;font:14px/1.55 system-ui;--mint:#6be3cb}
+.jr *{box-sizing:border-box}.jr .jhead,.jr nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.jr nav{justify-content:flex-start;border-bottom:1px solid #2b3947;padding:14px 0}
+.jr h2{font-size:30px;letter-spacing:-1px;margin:5px 0}.jr small{font:11px monospace;letter-spacing:2px;color:var(--mint)}
+.jr h3{margin:0 0 14px;font-size:16px;grid-column:1/-1}.jr .jg h3{margin:16px 0 2px}
+.jr article,.jr details,.jr .jstat{border:1px solid #2a3949;border-radius:13px;background:#111b27;margin:12px 0;padding:19px}
+.jr .jg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:14px}.jr .jstat{margin:0;color:#a5b6cb}.jr strong{display:block;font:24px monospace;color:var(--mint);margin-top:10px}
+.jr button,.jr input,.jr select,.jr textarea{font:inherit;padding:10px 12px;border:1px solid #354354;background:#0a131f;color:#e0edf9;border-radius:8px;width:100%;min-width:0}
+.jr label{display:grid;gap:6px;color:#a9bed2;font-size:13px;min-width:0}.jr textarea{min-height:92px}
+.jr button{width:auto;cursor:pointer;margin-right:4px}.jr button:hover,.jr button[aria-pressed=true],.jr button.primary{background:#68dfc5;color:#052326;border-color:transparent}
+.jr summary{cursor:pointer;color:#c1dae9}.jr p,.jr pre{color:#acbfd2;white-space:pre-wrap;overflow-wrap:anywhere}.jr output,.jr #jmsg{display:block;margin:13px 0;color:#ffcd8c}.jr form{margin:16px 0}
+.jr .jt{overflow:auto}.jr table{width:100%;border-collapse:collapse;font:13px monospace}.jr td,.jr th{text-align:right;border-bottom:1px solid #263a4f;padding:12px;white-space:nowrap}.jr th{color:#a0b4c7}.jr :is(td,th):first-child{text-align:left}.jr img{max-width:100%}.jr nav button{font-size:13px}
+@media(max-width:700px){.jp-body:has(.jr){padding:10px}.jr nav{flex-wrap:nowrap;overflow:auto}.jr nav button{flex:none}.jr article{padding:12px}.jp-topbar:has([data-view=research]){padding:8px}.jp-tabs .jp-tab{flex:none}}
