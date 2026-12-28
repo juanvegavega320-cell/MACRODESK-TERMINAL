@@ -60,7 +60,7 @@ function replay(p,bars,mode='Fijo',cost=0,width=1,delay=0){
 if(typeof document==='undefined')return {parse,path,replay,stats,valid}
 const $=id=>document.getElementById(id),e=escapeHtml,now=()=>bogotaDate()+'T'+bogotaTime().slice(0,5),uid=()=>crypto.randomUUID()
 let db,records=[],prices=Object.create(null),view=0,filter={},version='',scope='Forward',root,selected='',busy=false
-const tabs=['Resumen','Macro','Planificar','Operaciones','Omitidas','Estadísticas','Simulador','Auditoría','Datos']
+const tabs=['Resumen','Macro','Planificar','Operaciones','Omitidas','Estadísticas','Simulador','Auditoría','Datos','Registro rápido']
 const group=(a,k)=>{let m=new Map;for(let x of a){let v=x[k]||'Sin dato';if(!m.has(v))m.set(v,[]);m.get(v).push(x)}return [...m]}
 const dbReady=new Promise((ok,fail)=>{let q=indexedDB.open('macrodesk-research-1',1);q.onupgradeneeded=()=>{for(let k of ['events','prices'])q.result.createObjectStore(k,{keyPath:'id'})};q.onerror=()=>fail(q.error);q.onsuccess=()=>{db=q.result;ok()}})
 async function io(k,a){await dbReady;return new Promise((ok,fail)=>{let t=db.transaction(k,a?'readwrite':'readonly'),s=t.objectStore(k),q;if(a)a.forEach(x=>s.add(x));else q=s.getAll();t.oncomplete=()=>ok(q?.result);t.onabort=()=>fail(t.error)})}
@@ -73,12 +73,17 @@ async function read(){
 const wrap=(kind,data)=>({...data,kind,id:uid(),at:new Date().toISOString(),scope})
 async function save(...a){await io('events',a);await read()}
 const local=()=>records.filter(x=>x.scope===scope)
-function trades(){
- return local().filter(x=>x.kind==='plan').map(p=>{
+function trades(enrich=true){
+ let list=local().filter(x=>x.kind==='plan').map(p=>{
  let history=local().filter(x=>x.parent===p.id),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
  let x={...p,...o,...c,id:p.id,history,plan:p,status:c?'Cerrada':m?'Omitida':o?'Abierta':'Pendiente',miss:m}
+ for(let y of history.filter(y=>y.kind==='extra'))for(let k of [...Object.keys(definitions),...signals.map(v=>'signal_'+v)])if(!x[k]&&y[k])x[k]=y[k]
  if(c){x.r=c.pnl/(o?.initialExposure||p.risk);x.month=c.end.slice(0,7);x.hour=x.start.slice(11,13);x.day=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(x.start+'Z').getUTCDay()];x.duration=(Date.parse(c.end+'Z')-Date.parse(x.start+'Z'))/60000}
  return x})
+ for(let x of list){let prev=list.filter(v=>v.account===x.account&&v.end&&v.end<=x.start&&v.id!==x.id).sort((a,b)=>b.end.localeCompare(a.end))[0]
+ if(prev)x.prior=+prev.pnl>0?'Ganancia':+prev.pnl<0?'Pérdida':'Cero'
+ if(enrich)Object.assign(x,autoData(x))}
+ return list
 }
 const card=(h,b)=>`<article><h3>${e(h)}</h3>${b}</article>`,btn=(t,k,v='')=>`<button type="button" data-do="${k}" data-v="${e(v)}">${e(t)}</button>`
 const field=(k,l,v='',type='text',req=false)=>`<label>${e(l)}${Array.isArray(type)?`<select name="${k}" ${req?'required':''}>${type.map(x=>{let [a,b]=Array.isArray(x)?x:[x,x];return `<option value="${e(a)}" ${a==v?'selected':''}>${e(b||'—')}</option>`}).join('')}</select>`:type==='area'?`<textarea name="${k}" ${req?'required':''}>${e(v)}</textarea>`:`<input type="${type}" name="${k}" value="${e(v)}" ${type==='number'?'step="any"':''} ${req?'required':''}>`}</label>`
@@ -89,11 +94,122 @@ const tiles=a=>'<div class="jg">'+a.map(([k,v])=>`<div class="jstat">${e(k)}<str
 const fmt=p=>p.asset+' · '+p.side+' · '+p.start.replace('T',' ')+' · '+p.account
 const models=['Divergencia','Expectativas','Reacción'],types=['Límite','Absorción','BOS','BOS + retroceso','Barrido','CHoCH','SMT','Desplazamiento']
 const keys={asset:'Par',account:'Cuenta',model:'Modelo',type:'Entrada',tf:'Marco',session:'Sesión',day:'Día',hour:'Hora',month:'Mes',confidence:'Convicción',mood:'Estado',sleep:'Horas de sueño',intent:'Origen',stress:'Estrés',focus:'Foco',grade:'Nota',rules:'Disciplina',news:'Evento',vol:'Volatilidad',cot:'COT',yields:'Bonos',zone:'Zona',reason:'Salida',error:'Error',manual:'Versión',side:'Dirección',deviation:'Tamaño',idea:'Idea',rr:'R/R'}
+
+let launchPair='',focusTrade='',previous=''
+const choices={
+ 'Contexto macroeconómico':{
+ model:['Modelo',...models],confidence:['Convicción',1,2,3,4,5,6,7,8,9,10],biasA:['Base','Alcista','Neutral','Bajista'],biasB:['Cotizada','Alcista','Neutral','Bajista'],policy:['Divergencia monetaria','A favor','En contra','Neutral'],priced:['Descontado %','#'],tier:['Impacto','Tier 1','Tier 2','Tier 3','Otro'],news:['Catalizador'],forecast:['Consenso'],actual:['Dato publicado'],unit:['Unidad'],counter:['Escenario contrario'],invalid:['Invalidación macro']},
+ 'Intermercado':{regime:['Régimen','Risk-on','Risk-off','Mixto'],dxy:['DXY','Sube','Baja','Lateral'],spread2y:['Diferencial 2 años · pb','#'],yields:['Bonos','Confirma','Neutral','Contradice'],cot:['COT','Confirma','Neutral','Contradice'],extreme:['Extremo institucional','Largo','Corto','No'],strength:['Fortaleza relativa','Confirma','Neutral','Contradice']},
+ 'Estructura y perfil de volumen':{D1:['Diario','Alcista','Bajista','Lateral'],H4:['H4','Alcista','Bajista','Lateral'],H1:['H1','Alcista','Bajista','Lateral'],vol:['Volatilidad','Alta','Media','Baja'],profile:['Perfil','Rango fijo','Sesión','Visible','Compuesto'],fromProfile:['Desde','date'],toProfile:['Hasta','date'],zone:['Zona','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Otra'],visits:['Visitas previas','#'],position:['Ubicación','Premium','Discount','Equilibrio'],sweep:['Liquidez barrida','Máximos','Mínimos','Ambas','No'],displacement:['Desplazamiento','Fuerte','Medio','Débil','Ausente'],adr:['ADR consumido %','#'],roundLevel:['Nivel redondo de referencia','#']},
+ 'Confirmación y ejecución':{type:['Entrada',...types],tf:['Temporalidad','M1','M3','M5','M15','M30','H1'],ideal:['Entrada ideal','#'],bos:['Nivel BOS','#'],atr:['ATR en precio','#'],tags:['Otras confluencias'],why:['Motivo y cancelación'],ticket:['Ticket MT5']},
+ 'Preparación y psicología':{mood:['Estado','Concentrado','FOMO','Estrés','Revancha','Cansancio','Presión económica'],sleep:['Sueño en horas','#'],stress:['Estrés 1–10','#'],focus:['Concentración 1–10','#'],intent:['Origen','Planificada','Espontánea'],patience:['Paciencia','Alta','Media','Baja'],external:['Influencia externa','Ninguna','Apoyó','Cambió la decisión'],during:['Emoción durante el trade'],after:['Estado al cerrar']},
+ 'Evaluación posterior':{rules:['Cumplimiento','Sí','No'],grade:['Nota','A+','A','B','C','D'],error:['Error','Ninguno','Macro','Ejecución','Gestión','Riesgo','Disciplina','Indeterminado'],early:['Motivo de salida anticipada'],lesson:['Aprendizaje']}
+}
+const definitions=Object.assign({},...Object.values(choices))
+const signals=['BOS','CHoCH','SMT','FVG','OB','Absorción','Barrido','Desplazamiento','Retroceso']
+for(let [k,[label]] of Object.entries(definitions))keys[k]=label
+for(let k of signals)keys['signal_'+k]='Confirmación · '+k
+Object.assign(keys,{prior:'Resultado anterior',sessionNY:'Franja NY',tpAfter:'TP posterior',oneBucket:'Tiempo a 1R',capture:'Origen del registro',alignA:'Base vs operación',alignB:'Cotizada vs operación'})
+function sections(x={},edit=false){
+ return Object.entries(choices).map(([label,defs])=>{
+ let body=Object.entries(defs).filter(([k])=>!edit||!x[k]).map(([k,[title,...opts]])=>field(k,title,x[k]??'',opts[0]==='#'?'number':opts[0]==='date'?'date':opts.length?['',...opts]:'text')).join('')
+ if(!edit&&defs.tf)body=body.replace(field('ticket','Ticket MT5'),'')
+ if(defs.tf)body+=signals.filter(k=>!x['signal_'+k]).map(k=>field('signal_'+k,k,'',['','Sí','No'])).join('')
+ return body?'<details><summary>'+e(label)+'</summary><div class="jg">'+body+'</div></details>':''
+ }).join('')
+}
+function snapDesk(asset,start,link){
+ let a=asset.slice(0,3),b=asset.slice(3,6),w=typeof week==='function'?week():{},plan=w.plans?.[a+'/'+b]||{},t=theses().find(x=>x.id===link&&x.asset===asset)
+ let leg=k=>{let d=w.assets?.[k]||{};return {code:k,bias:d.bias,note:d.note,priced:d.priced,invalid:d.fragility,catalyst:d.catalyst,reviewed:d.reviewed,stale:d.needsReview}}
+ let events=(w.events||[]).filter(x=>[a,b].includes(x.code)).sort((x,y)=>x.when.localeCompare(y.when)),next=events.find(x=>x.when>=start),last=events.filter(x=>x.when<=start).at(-1)
+ let ev=(t?.model==='Reacción'||plan.stage==='reaction')?last:next
+ let bias=k=>{let d=leg(k);return d.reviewed&&!d.stale&&d.bias!==''&&d.bias!=null?(+d.bias>0?'Alcista':+d.bias<0?'Bajista':'Neutral'):''}
+ return {snapshot:{weekID,legs:[leg(a),leg(b)],plan,events:events.map(({code,when,name,tier,est,actual})=>({code,when,name,tier,est,actual:when<=start?actual:undefined})),thesisId:t?.id},biasA:bias(a),biasB:bias(b),why:plan.reason||t?.thesis,invalid:t?.invalid||leg(a).invalid,model:t?.model||({expect:'Expectativas',reaction:'Reacción'})[plan.stage],confidence:t?.confidence,news:t?.news||ev?.name,tier:ev?.tier,forecast:ev?.est,actual:ev?.when<=start?ev.actual:'',eventTime:ev?.when}
+}
+function autoData(p){
+ if(!p.start||!p.asset)return {}
+ let d=Math.abs(p.entry-p.sl),pip=+p.pip||(/JPY/.test(p.asset)?.01:.0001),z=dir(p)
+ let hour=+new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'}).format(new Date(p.start+'-05:00'))
+ let q={sessionNY:hour>=8&&hour<12?'08–12 NY':hour>=12&&hour<17?'12–17 NY':hour>=3&&hour<8?'03–08 NY':'17–03 NY',day:['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(p.start+'Z').getUTCDay()],hour:p.start.slice(11,13),stopPips:n(d/pip),targetPips:n(Math.abs(p.tp-p.entry)/pip),rr:n(Math.abs(p.tp-p.entry)/d)}
+ if(p.ideal||p.history?.some(y=>y.kind==='open')&&p.capture!=='Rápida')q.entryDiff=n(z*(p.entry-(p.ideal||p.plan.entry))/pip)
+ if(p.roundLevel)q.roundPips=n(Math.abs(p.entry-p.roundLevel)/pip)
+ if(String(p.actual||'').trim()&&String(p.forecast||'').trim()&&isFinite(+p.actual)&&isFinite(+p.forecast))q.surprise=n(p.actual-p.forecast)
+ for(let k of ['A','B'])if(p['bias'+k])q['align'+k]=p['bias'+k]==='Neutral'?'Neutral':(p['bias'+k]==='Alcista')===(z===(k==='A'?1:-1))?'A favor':'En contra'
+ if(p.asset&&prices[p.asset]?.length&&!p.adr){
+ let start=p.start.slice(0,10)+'T00:00',bars=prices[p.asset],cutoff=shift(start,-24*24)
+ let days=group(bars.filter(x=>x.t>=cutoff&&x.t<start).map(x=>({day:x.t.slice(0,10),...x})),'day').filter(([k,b])=>b.length===288).slice(-10)
+ let nowBars=bars.filter(x=>x.t>=start&&shift(x.t,5/60)<=p.start),rng=b=>Math.max(...b.map(x=>x.h))-Math.min(...b.map(x=>x.b))
+ if(days.length===10&&nowBars.length&&nowBars.length===Math.floor((Date.parse(p.start+'Z')-Date.parse(start+'Z'))/300000)){
+ let adr=avg(days.map(([k,b])=>rng(b)));if(adr>0){q.adr=n(100*rng(nowBars)/adr);q.adrSource='10 días completos · Bogotá'}
+ }
+ }
+ if(!p.end)return q
+ let bars=prices[p.asset]||[],m=path(p,bars,p.end)
+ if(m.length){
+ let f=m.find(b=>z*((z>0?b.h:b.b)-p.entry)>=d-1e-10)
+ if(f){q.oneMin=Math.max(0,(Date.parse(f.t+'Z')-Date.parse(p.start+'Z'))/60000);q.oneBucket=q.oneMin<30?'<30 min':q.oneMin<120?'30–119 min':'≥120 min'}else q.oneBucket='Sin 1R'
+ ;[q.mfe,q.mae]=excursions(p)
+ }
+ if(p.until>p.end){
+ let clean=shift(p.end,(5-(+p.end.slice(-2)%5))%5/60)
+ let after=path({...p,start:clean},bars,p.until)
+ if(after.length){let hit=after.find(b=>z*((z>0?b.h:b.b)-p.tp)>=0);q.tpAfter=hit?'Sí':'No';q.hitAt=hit?.t
+ q.overshoot=n(Math.max(0,...after.slice(0,hit?after.indexOf(hit)+1:after.length).map(b=>z*(p.sl-(z>0?b.b:b.h))/pip)))}
+ }
+ return q
+}
+const autoLabels={checkRisk:'Revisión inicial',autoFields:'Campos automáticos',adrSource:'Base ADR',stopPips:'SL · pips',targetPips:'TP · pips',entryDiff:'Desvío adverso · pips',roundPips:'Distancia nivel · pips',surprise:'Sorpresa',oneMin:'Min a 1R ≈',mfe:'MFE R',mae:'MAE R',hitAt:'Hora TP posterior',overshoot:'Exceso SL · pips'}
+function sheetTrade(x){
+ let a=autoData(x),context=x.snapshot
+ return card('Ficha consolidada',tiles(Object.entries({...keys,...autoLabels}).filter(([k])=>({...x,...a})[k]!=null&&({...x,...a})[k]!=='').map(([k,l])=>[l,({...x,...a})[k]]))+
+ (context?'<details><summary>Contexto original · '+e(context.weekID)+'</summary>'+detail(context)+'</details>':'')+
+ '<p>Los cálculos de recorrido usan extremos de M5. Las mediciones posteriores comienzan en la primera vela completa tras el cierre. Los campos pendientes quedan sin clasificar.</p>'+
+ '<details><summary>Completar detalles pendientes</summary>'+form('extra',sections(x,true)+photo,'Añadir a la ficha')+'</details>')
+}
+function quick(){
+ let t=theses().find(x=>x.id===selected),last=local().findLast(x=>x.kind==='plan'&&x.capture==='Rápida'),asset=launchPair||t?.asset||last?.asset||'EURUSD',account=last?.account||getAccounts()[0]?.name||'Demo'
+ return card('Registro rápido',`<p>Pega los niveles o escríbelos. Puedes guardar solo el plan o registrar una apertura ya ejecutada. El registro no envía órdenes.</p>
+ <label>Pegado rápido · par, entrada, stop y objetivo<input id="jp-paste" placeholder="EURUSD 1.0820 1.0800 1.0860"></label>`+
+ form('quick',field('asset','Instrumento',asset,'text',true)+field('account','Cuenta',account,'text',true)+field('state','Registro','',['Plan pendiente','Ya ejecutada'])+
+ num('entry','Entrada')+num('sl','Stop inicial')+num('tp','Objetivo')+num('risk','Riesgo inicial en dinero')+dt('start','Inicio · Bogotá')+field('idea','Idea compartida · agrupa reintentos')+field('ticket','Ticket MT5 · para vincular cierre')+
+ '<div id="jcalc"></div><details><summary>Contexto automático y ajustes</summary><div class="jg">'+field('link','Tesis vinculada','',[['','Sin vincular'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+num('pip','Tamaño del pip','',false)+num('lots','Lotes','',false)+num('base','Saldo inicial semanal','',false)+num('monthBase','Saldo inicial mensual','',false)+dt('until','Fin de observación',shift(now(),24))+'</div><div id="jsource"></div></details>'+sections()+photo,'Guardar registro'))
+}
+function populate(f,reset=false){
+ let b=f.elements,asset=symbol(b.asset.value),start=b.start.value
+ if(!start)return
+ let put=(k,v)=>{let el=b.namedItem(k);if(el&&!el.dataset.manual){el.value=v??'';el.dataset.auto='1'}}
+ let matches=theses().filter(x=>x.asset===asset&&x.start<=start&&shift(x.start,+x.h)>=start)
+ if(reset)put('link',matches.length===1?matches[0].id:'')
+ let link=b.link.value,t=theses().find(x=>x.id===link&&x.asset===asset)
+ let d=snapDesk(asset,start,link),ok=deskWeek(start.slice(0,10))===weekID&&scope!=='Histórico'&&start.slice(0,10)===bogotaDate()
+ if(!ok)d=t?{model:t.model,confidence:t.confidence,news:t.news,invalid:t.invalid}:{}
+ for(let k of ['biasA','biasB','why','invalid','model','confidence','news','tier','forecast','actual'])put(k,d[k])
+ let last=local().findLast(x=>x.kind==='plan'&&x.account===b.account.value&&x.start<=start&&x.base)
+ put('base',last&&deskWeek(last.start.slice(0,10))===deskWeek(start.slice(0,10))?last.base:'')
+ put('monthBase',last&&last.start.slice(0,7)===start.slice(0,7)?last.monthBase:'')
+ put('idea',t?.origin||t?.parent||t?.id||'')
+ put('pip',/JPY/.test(asset)?.01:/^(EUR|USD|GBP|CAD|AUD|NZD|CHF)[A-Z]{3}/.test(asset)?.0001:'')
+ put('until',shift(start,24))
+ let p=Object.fromEntries(new FormData(f));p.side=+p.entry>+p.sl?'buy':'sell'
+ let base=+p.base>0&&+p.monthBase>0
+ p.pct=100*p.risk/p.base
+ let info=[d.model,d.news,d.biasA,d.biasB,t?'Tesis vinculada':'',base?'Saldos cargados':''].filter(Boolean)
+ $('jsource').textContent=ok?'Mesa de '+weekID+' · '+(d.why||'Sin escenario escrito'):'Sin copia de la mesa actual para otra fecha.'
+ $('jcalc').textContent=(valid({...p,risk:1})?(p.side==='buy'?'Compra':'Venta')+' · '+n(Math.abs((p.tp-p.entry)/(p.entry-p.sl)))+'R':'Indica niveles válidos')+'   /   '+(info.join(' · ')||'Sin contexto vinculado')+'   /   '+(base&&p.risk?'Límite estimado '+n(risk(p).cap)+'%':'Faltan saldos para revisar límites')
+}
+function exportRows(){
+ let a=trades().map(x=>({...x,...autoData(x),events:JSON.stringify(x.history.filter(y=>y.kind==='event').map(({photo,...r})=>r)),context:JSON.stringify(x.snapshot)}))
+ let cols=[...new Set(a.flatMap(x=>Object.keys(x)))].filter(k=>!['photo','snapshot','plan','history','miss'].includes(k))
+ const cell=v=>{let t=String(v??'');if(/^\s*[=+@\x2d]/.test(t)&&!isFinite(+t))t="'"+t;return '"'+t.replaceAll('"','""')+'"'}
+ download('Journal-'+scope+'.csv','\uFEFF'+[cols,...a.map(x=>cols.map(k=>x[k]))].map(row=>row.map(cell).join(',')).join('\r\n'))
+}
+
+
 function filters(a){return '<div class="jg">'+Object.entries(keys).filter(([k])=>filter[k]||group(a,k).length>1).map(([k,l])=>field(k,l,filter[k],['',...group(a,k).map(x=>x[0])])).join('')+'</div>'+btn('Limpiar filtros','clear')}
 const filtered=a=>a.filter(x=>Object.entries(filter).every(([k,v])=>!v||(x[k]||'Sin dato')==v))
 function risk(p){
- let a=trades().filter(x=>x.account===p.account&&!x.miss),idea=a.filter(x=>x.idea===p.idea),open=a.filter(x=>!x.end),used=sum(idea.map(x=>+x.pct)),live=sum(open.map(x=>+x.pct)),week=deskWeek(p.start.slice(0,10)),closed=a.filter(x=>x.end),net=k=>sum(closed.filter(k).map(x=>+x.pnl)),w=net(x=>x.end.slice(0,10)>=week&&x.end.slice(0,10)<offsetDay(week,7)),mo=net(x=>x.end.startsWith(p.start.slice(0,7))),rr=+(Math.abs((p.tp-p.entry)/(p.entry-p.sl))).toFixed(4)
- let cap=Math.max(0,Math.min(rr<1.5||open.length>=3||mo<=-.04*p.monthBase?0:rr<2||mo<=-.025*p.monthBase?.5:1,1.5-used,2.5-live,2.5+100*(w-sum(open.map(x=>+x.risk)))/p.base))
+ let a=trades(false).filter(x=>x.account===p.account&&!x.miss),idea=a.filter(x=>x.idea===p.idea),open=a.filter(x=>!x.end),used=sum(idea.map(x=>+x.pct||100*x.risk/p.base)),live=sum(open.map(x=>100*(x.initialExposure||x.risk)/p.base)),week=deskWeek(p.start.slice(0,10)),closed=a.filter(x=>x.end),net=k=>sum(closed.filter(k).map(x=>+x.pnl)),w=net(x=>x.end.slice(0,10)>=week&&x.end.slice(0,10)<offsetDay(week,7)),mo=net(x=>x.end.startsWith(p.start.slice(0,7))),rr=+(Math.abs((p.tp-p.entry)/(p.entry-p.sl))).toFixed(4)
+ let cap=Math.max(0,Math.min(rr<1.5||open.length>=3||mo<=-.04*p.monthBase?0:rr<2||mo<=-.025*p.monthBase?.5:1,1.5-used,2.5-live,2.5+100*(w-sum(open.map(x=>+(x.initialExposure||x.risk))))/p.base))
  return {cap,rr,msg:'R/R '+n(rr)+' · Idea usada '+n(used)+'% · Exposición '+n(live)+'% · Máximo adicional '+n(cap)+'% · Riesgo '+n(p.base*p.pct/100)+' · Tamaño '+n((p.base*p.pct/100)/(Math.abs(p.entry-p.sl)/p.pip*p.pipValue))+' lotes antes de costos'}
 }
 
@@ -115,7 +231,7 @@ const detail=x=>'<details><summary>Ficha completa</summary><pre>'+e(JSON.stringi
 const photo='<label>Captura opcional · PNG/JPEG<input type="file" accept="image/png,image/jpeg" name="photo"></label>'
 function planner(){
  let t=theses().find(x=>x.id===selected)||{},a=getAccounts()[0],align=['Neutral','Confirma','Contradice']
- return card('01   /   Tesis, cuenta y exposición',`<p>Manual 1.0 con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
+ return btn('Usar registro rápido','tab',9)+card('01   /   Tesis, cuenta y exposición',`<p>Manual 1.0 con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
  form('plan',field('link','Tesis',t.id,[['','Independiente'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+field('account','Cuenta · una moneda',a?.name||'Demo','text',true)+field('idea','Idea compartida entre pares',t.origin||t.parent||t.id||'','text',true)+num('base','Saldo inicial semanal',a?.size)+num('monthBase','Saldo inicial mensual',a?.size)+num('pct','Riesgo %',.25)+field('asset','Símbolo',t.asset||'EURUSD','text',true)+field('side','Dirección',t.side,['buy','sell'])+dt('start','Inicio previsto')+dt('until','Fin del escenario',shift(now(),24))+field('eventAt','Cierre previo al dato','', 'datetime-local')+num('atr','ATR en precio · opcional','',false)+field('model','Modelo',t.model,models)+field('confidence','Convicción',t.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('news','Catalizador',t.news)+
  '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',types)+field('tf','Marco','M5',['M1','M3','M5','M15','M30','H1'])+field('session','Sesión','Nueva York',['Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
  '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['Planificada','Espontánea'])+field('manual','Manual','1.0')+photo,'Guardar plan'))
@@ -128,13 +244,12 @@ function excursions(x){
 }
 function journal(missed){
  let a=trades().filter(x=>!!x.miss===missed).reverse()
- return card(missed?'Oportunidades descartadas':'Registro de ejecución',`<p>Las excursiones son aproximaciones con extremos de velas M5 completas, incluidos los minutos de entrada y salida. R usa la distancia al stop para excursiones y el presupuesto monetario para cierres.</p>`+table('Par|Inicio|Estado|Riesgo|P&L neto|R|MFE|MAE|Min',a.map(x=>[x.asset,x.start,x.status,n(x.risk),n(x.pnl),n(x.r),...x.end?excursions(x):[],x.duration])))+
+ return btn('＋ Registro rápido','tab',9)+card(missed?'Oportunidades descartadas':'Registro de ejecución',`<p>Las excursiones son aproximaciones con extremos de velas M5 completas, incluidos los minutos de entrada y salida. R usa la distancia al stop para excursiones y el riesgo de apertura para cierres. ADR automático con 10 jornadas completas de Bogotá. Los detalles posteriores se guardan por separado.</p>`+table('Par|Inicio|Estado|Riesgo|P&L neto|R|MFE|MAE|Min',a.map(x=>[x.asset,x.start,x.status,n(x.risk),n(x.pnl),n(x.r),...x.end?excursions(x):[],x.duration])))+
  a.map(x=>{
- let b=x.status==='Pendiente'?form('open',dt('start','Ejecución')+num('entry','Precio real',x.entry)+num('lots','Lotes · verifica valor pip del plan')+photo,'Registrar apertura')+form('miss',field('reason','Motivo del descarte','','text',true),'Descartar'):
- x.status==='Abierta'?form('event',dt('time','Momento')+field('action','Acción','',['BE','Stop','Parcial','Noticias','Nota'])+field('note','Precio, cantidad y motivo','','text',true)+photo,'Anotar cambio')+
- form('close',dt('end','Salida')+num('exit','Precio final')+num('gross','P&L bruto total')+num('commission','Comisión como gasto',0)+num('spread','Spread no incluido',0)+num('swap','Swap con signo',0)+field('reason','Salida','',['TP','SL','BE','Evento','Plazo','Manual'])+field('rules','Respeté el plan','',['Sí','No'])+field('grade','Calificación','',['A+','A','B','C','D'])+field('error','Diagnóstico','',['Indeterminado','Varianza','Macro','Par','Entrada temprana','Entrada tardía','Stop','Objetivo','Emoción','Exposición','Incumplimiento','Ninguno'])+field('lesson','Lección','','area')+photo,'Cerrar registro'):''
- let post=x.end&&x.until>x.end?path({...x,start:x.end},prices[x.asset]||[],x.until):[],hit=post.find(z=>dir(x)>0?z.h>=x.tp:z.b<=x.tp)
- return `<details data-parent="${e(x.id)}"><summary>${e((x.deviation||'')+'  '+x.status+'    /    '+fmt(x))}</summary>${post.length?'<p>TP tras el cierre · '+(hit?e(hit.t):'No alcanzado')+'</p>':''}${[x.plan,...x.history].map(y=>`<p>${e(y.at+' · '+y.kind+' · '+(y.note||y.reason||y.why||''))}</p>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img src="'+e(y.photo)+'">':''}${detail(y)}`).join('')}${b}</details>`
+ let b=x.status==='Pendiente'?form('open',dt('start','Ejecución')+num('entry','Precio real',x.entry)+(x.pipValue?num('lots','Lotes · verifica valor pip del plan'):num('risk','Riesgo ejecutado en dinero',x.risk)+num('lots','Lotes','',false))+photo,'Registrar apertura')+form('miss',field('reason','Motivo del descarte','','text',true),'Descartar'):
+ x.status==='Abierta'?card('Cierre rápido · resultado después de costos',form('fastclose',dt('end','Salida')+num('exit','Precio final')+num('pnl','P&L neto firmado')+field('reason','Motivo opcional','',['','TP','SL','BE','Evento','Plazo','Manual']),'Guardar cierre'))+'<details><summary>Gestión y cierre desglosado</summary>'+form('event',dt('time','Momento')+field('action','Acción','',['BE','Stop','Parcial','Noticias','Nota'])+num('floating','Flotante en R','',false)+num('newStop','Nuevo stop','',false)+field('emotion','Emoción')+field('note','Precio, cantidad y motivo','','text',true)+photo,'Anotar cambio')+
+ form('close',dt('end','Salida')+num('exit','Precio final')+num('gross','P&L bruto total')+num('commission','Comisión como gasto',0)+num('spread','Spread no incluido',0)+num('swap','Swap con signo',0)+field('reason','Salida','',['','TP','SL','BE','Evento','Plazo','Manual'])+field('rules','Respeté el plan','',['','Sí','No'])+field('grade','Calificación','',['','A+','A','B','C','D'])+field('error','Diagnóstico','',['Indeterminado','Varianza','Macro','Par','Entrada temprana','Entrada tardía','Stop','Objetivo','Emoción','Exposición','Incumplimiento','Ninguno'])+field('lesson','Lección','','area')+photo,'Cerrar registro')+'</details>':''
+ return `<details data-parent="${e(x.id)}" ${focusTrade===x.id?"open":""}><summary>${e((x.deviation||'')+'  '+x.status+'    /    '+fmt(x))}</summary>${b}${sheetTrade(x)}${[x.plan,...x.history].map(y=>`<p>${e(y.at+' · '+y.kind+' · '+(y.note||y.reason||y.why||''))}</p>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img src="'+e(y.photo)+'">':''}${detail(y)}`).join('')}</details>`
  }).join('')
 }
 function curve(a){
@@ -143,7 +258,7 @@ function curve(a){
 }
 function overview(a){
  let s=stats(a.map(x=>x.r)),all=trades()
- return tiles([['Cierres',a.length],['Expectativa · R',n(s.mean)],['Acierto %',n(s.rate)],['Resultado · R',n(s.p)],['Caída máxima · R',n(s.dd)],['Factor de beneficio · R',n(s.pf)]])+
+ return '<div class="shortcut">'+btn('＋ Registro rápido','tab',9)+btn('Exportar fichas CSV','flat')+'</div>'+tiles([['Cierres',a.length],['Expectativa · R',n(s.mean)],['Acierto %',n(s.rate)],['Resultado · R',n(s.p)],['Caída máxima · R',n(s.dd)],['Factor de beneficio · R',n(s.pf)]])+
  card('Evolución acumulada · R por cierre',a.length?curve(a):'<p>Crea una tesis y vincula tu primer plan, o importa cierres desde Datos. El histórico anterior sigue en Journal.</p>'+btn('Nueva tesis','tab',1)+btn('Importar','tab',8))+
  tiles([['Ganancia media',n(s.win)],['Pérdida media',n(s.fail)],['Payoff',n(s.pay)],['Racha negativa',s.loss],['Recuperación',s.dd?n(s.p/s.dd):'—'],['Abiertas',all.filter(x=>x.status==='Abierta').length],['Omitidas',all.filter(x=>x.miss).length]])+
  card('Por cuenta · moneda propia',table('Cuenta|Cierres|Neto|R',group(a,'account').map(([k,g])=>[k,g.length,n(sum(g.map(x=>+x.pnl))),n(sum(g.map(x=>x.r)))])))
@@ -177,15 +292,16 @@ function audit(a){
 }
 const header='ticket,symbol,side,start,end,entry,exit,sl,tp,risk,pnl'
 function data(){
- return card('Historial · '+scope,`<p>CSV UTF-8 o TSV. Usa una fila por posición cerrada, P&L neto firmado y riesgo inicial en dinero. Convierte el historial de MT5 a estas columnas. Fechas AAAA-MM-DD HH:mm. Para M5 usa la exportación de barras de MT5. Separa archivos si cambia el horario del servidor. Verifica el símbolo exacto del bróker.</p><pre>${header}</pre>`+btn('Plantilla CSV','template')+form('import',field('format','Contenido','',['Velas M5','Cierres'])+field('account','Cuenta','Demo','text',true)+field('asset','Símbolo de velas','EURUSD','text',true)+num('offset','Servidor UTC ±',2)+field('upload','Archivo','','file',true),'Validar e importar')+table('Símbolo|Barras|Inicio|Última',Object.entries(prices).map(([k,a])=>[k,a.length,a[0].t,a.at(-1).t])))+
+ return card('Historial · '+scope,`<p>CSV UTF-8 o TSV. Si el ticket coincide con una apertura de esta cuenta y muestra, comprueba hora, dirección, niveles y riesgo antes de vincular el cierre. Si no existe, crea una ficha. Usa una fila por posición cerrada, P&L neto firmado y riesgo inicial en dinero. Convierte el historial de MT5 a estas columnas. Fechas AAAA-MM-DD HH:mm. Para M5 usa la exportación de barras de MT5. Separa archivos si cambia el horario del servidor. Verifica el símbolo exacto del bróker.</p><pre>${header}</pre>`+btn('Plantilla CSV','template')+form('import',field('format','Contenido','',['Velas M5','Cierres'])+field('account','Cuenta','Demo','text',true)+field('asset','Símbolo de velas','EURUSD','text',true)+num('offset','Servidor UTC ±',2)+field('upload','Archivo','','file',true),'Validar e importar')+table('Símbolo|Barras|Inicio|Última',Object.entries(prices).map(([k,a])=>[k,a.length,a[0].t,a.at(-1).t])))+
  card('Journal anterior · solo lectura','<p>Para incorporar al estudio una operación anterior, registra sus niveles y riesgo inicial con la plantilla. No se infieren datos faltantes.</p>'+table('ID|Fecha|Par|Entrada|Salida|Neto',getTrades().map(x=>[x.id,x.date,x.asset,x.entryPrice,x.exitPrice,x.pnl])))+
  card('Respaldo local',`<p>${records.length} registros en este navegador. El respaldo contiene todos los grupos, notas y capturas. Las velas se vuelven a importar desde su archivo original.</p>`+btn('Descargar respaldo JSON','backup')+form('restore',field('upload','Respaldo propio','','file',true),'Agregar registros faltantes'))+
  card('Supabase · sincronización manual','<p>Cuenta de Supabase Auth del proyecto, independiente del código IA. Requiere clave pública configurada en Cloud Sync. Combina todas las muestras locales, incluidas capturas, sin sustituir registros. Usa un perfil de navegador personal. Las velas permanecen locales.</p>'+form('sync',field('email','Correo','','email',true)+field('password','Contraseña','','password',true)+field('action','Acción','',['Sincronizar','Crear cuenta']),'Continuar'))
 }
 function draw(){
- let a=trades().filter(x=>x.end).sort((a,b)=>a.end.localeCompare(b.end)),g=filtered(a)
- const pages=[()=>overview(g),macro,planner,()=>journal(false),()=>journal(true),()=>overview(g)+Object.keys(keys).map(k=>card(keys[k],breakdown(g,k))).join(''),()=>simulator([...g,...filtered(trades().filter(x=>x.miss))]),()=>audit(g),data]
+ let a=trades([0,5,6,7].includes(view)).filter(x=>x.end).sort((a,b)=>a.end.localeCompare(b.end)),g=filtered(a)
+ const pages=[()=>overview(g),macro,planner,()=>journal(false),()=>journal(true),()=>overview(g)+Object.keys(keys).map(k=>card(keys[k],breakdown(g,k))).join(''),()=>simulator([...g,...filtered(trades().filter(x=>x.miss))]),()=>audit(g),data,quick]
  root.innerHTML=`<div class="jhead"><div><small>MACRODESK   /   INVESTIGACIÓN     •     BOGOTÁ</small><h2>${tabs[view]}</h2></div>${field('scope','Muestra',scope,['Forward','Histórico','Real'])}</div><nav>${tabs.map((x,i)=>`<button data-do="tab" data-v="${i}" aria-pressed="${i===view}">${x}</button>`).join('')}</nav><p id="jmsg" role="status"></p>${[0,5,6,7].includes(view)?'<details id="jfilter"><summary>Filtros · '+g.length+' de '+a.length+' cierres</summary>'+filters(a)+'</details>':''}${pages[view]()}`
+ if(view===9)populate(root.querySelector('form[data-form=quick]'),true)
 }
 function download(name,data){
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
@@ -229,6 +345,30 @@ async function submit(f){
  let b=await createImageBitmap(p.photo),c=document.createElement('canvas'),scale=Math.min(1,1440/b.width);c.width=b.width*scale;c.height=b.height*scale;c.getContext('2d').drawImage(b,0,0,c.width,c.height);p.photo=c.toDataURL('image/jpeg',.8)
  }else delete p.photo
  if(p.asset){p.asset=symbol(p.asset);check(/^[A-Z0-9._-]{2,30}$/.test(p.asset),'Símbolo inválido')}
+ if(k==='fastclose'){
+ check(x.status==='Abierta'&&p.end>x.start&&+p.exit>0&&p.pnl!==''&&isFinite(+p.pnl),'Revisa fecha, precio y resultado neto.')
+ if(!p.reason)p.reason=+p.exit===+x.tp?'Precio TP':+p.exit===+x.sl?'Precio SL':+p.exit===+x.entry?'Precio BE':''
+ await save(wrap('close',p));focusTrade=parent;return 'Cierre registrado · '+n(p.pnl/(x.initialExposure||x.risk))+'R'
+ }
+ if(k==='quick'){
+ let paste=$('jp-paste')
+ if(paste?.value)check(paste.dataset.valid==='1','Corrige el texto pegado o vacíalo.')
+ p.side=+p.entry>+p.sl?'buy':'sell'
+ check(valid(p)&&p.start<p.until,'Verifica los niveles, el riesgo y el plazo.')
+ check(p.pip>0,'Indica el tamaño del pip en Contexto automático y ajustes.')
+ let t=theses().find(v=>v.id===p.link)
+ check(!p.link||t?.asset===p.asset,'Comprueba la tesis vinculada.')
+ if(scope!=='Histórico'&&p.start.slice(0,10)===bogotaDate()&&deskWeek(bogotaDate())===weekID){let d=snapDesk(p.asset,p.start,p.link);p.snapshot=d.snapshot;p.eventTime=d.eventTime}
+ p.autoFields=Array.from(f.elements||[]).filter(v=>v.dataset?.auto&&!v.dataset.manual&&v.value).map(v=>v.name)
+ p.capture='Rápida';p.retro=p.start<now();p.idea=p.idea||uid();p.manual='1.0';p.rr=n(Math.abs((p.tp-p.entry)/(p.entry-p.sl)))
+ p.pct=+p.base>0?100*p.risk/p.base:''
+ p.checkRisk=p.pct&&+p.monthBase>0?(p.pct>risk(p).cap+1e-9?'Supera los límites':'Dentro del límite registrado'):'Sin evaluar · faltan saldos'
+ check(!p.ticket||!trades().some(y=>y.account===p.account&&y.ticket===p.ticket),'Ya existe ese ticket en esta cuenta y muestra.')
+ let plan=wrap('plan',p)
+ await save(plan,...(p.state==='Ya ejecutada'?[wrap('open',{parent:plan.id,entry:p.entry,start:p.start,initialExposure:+p.risk})]:[]))
+ focusTrade=plan.id;view=3;launchPair=''
+ return 'Guardado · '+p.checkRisk+' · '+(p.state==='Ya ejecutada'?'Apertura registrada':'Plan pendiente')
+ }
  if(k==='period'){period=p.period;cut=p.cut}
  else if(k==='sim'){check(+p.cost>=0,'Costo negativo');cost=+p.cost}
  else if(k==='sync'){f.reset();return await sync(p)}
@@ -248,10 +388,17 @@ async function submit(f){
  check(!a.some(x=>old.has(x.t)),'Hay fechas ya importadas. Separa los tramos.')
  await io('prices',[{id:uid(),asset:p.asset,bars:a}]);await read()
  }else{
- let rows=[],used=new Set(local().filter(x=>x.account===p.account).map(x=>x.ticket))
+ let rows=[],used=new Set(),existing=trades().filter(x=>x.account===p.account)
  for(let x of a){
  check(x.ticket&&!used.has(x.ticket)&&x.start<x.end&&valid(x)&&+x.exit>0,'Ticket duplicado, niveles o fechas inválidas.');used.add(x.ticket)
- let plan=wrap('plan',{ticket:x.ticket,account:p.account,entry:x.entry,sl:x.sl,tp:x.tp,start:x.start,until:x.end,asset:symbol(x.symbol),side:x.side,risk:x.risk})
+ let same=existing.filter(y=>y.ticket===x.ticket)
+ if(same.length){
+ let y=same[0]
+ check(same.length===1&&y.status==='Abierta'&&y.asset===symbol(x.symbol)&&y.side===x.side&&y.start===x.start&&+x.entry===+y.entry&&+x.sl===+y.sl&&+x.tp===+y.tp&&Math.abs(x.risk-(y.initialExposure||y.risk))<.01,'Ticket existente sin coincidencia exacta o ya cerrado. Revisa la cuenta, zona horaria y niveles.')
+ rows.push(wrap('close',{parent:y.id,end:x.end,exit:x.exit,pnl:x.pnl,reason:'MT5'}))
+ continue
+ }
+ let plan=wrap('plan',{capture:'MT5',ticket:x.ticket,account:p.account,entry:x.entry,sl:x.sl,tp:x.tp,start:x.start,until:x.end,asset:symbol(x.symbol),side:x.side,risk:x.risk})
  rows.push(plan,wrap('close',{parent:plan.id,end:x.end,exit:x.exit,pnl:x.pnl,reason:'MT5'}))
  }
  await io('events',rows);await read()
@@ -261,13 +408,14 @@ async function submit(f){
  else{
  if(k==='macro'){p.parent=version;p.origin=theses().find(t=>t.id===version)?.origin||version;p.retro=p.start<now();p.week=weekID}
  if(k==='plan'){
+ if(scope!=='Histórico'&&p.start.slice(0,10)===bogotaDate()&&deskWeek(bogotaDate())===weekID)p.snapshot=snapDesk(p.asset,p.start,p.link).snapshot
  p.risk=+p.base*p.pct/100
  let r=risk(p)
  check(valid(p)&&p.start<p.until&&+p.monthBase>0&&+p.pip>0&&+p.pipValue>0&&+p.pct>0&&+p.pct<=r.cap+1e-9,'Revisa precios, plazo y límites. '+r.msg)
  p.rr=n(r.rr)
  }
- if(k==='open'){p.initialExposure=+p.lots*x.pipValue*Math.abs(p.entry-x.sl)/x.pip;p.deviation=p.initialExposure>x.risk*1.001?'Sobre presupuesto':'En límite'}
- if(k==='open')check(x.status==='Pendiente'&&valid({...x,...p})&&p.start<x.until&&+p.lots>0,'Apertura inválida')
+ if(k==='open'){p.initialExposure=x.pipValue?+p.lots*x.pipValue*Math.abs(p.entry-x.sl)/x.pip:+p.risk;p.deviation=p.initialExposure>x.risk*1.001?'Sobre presupuesto':'En límite'}
+ if(k==='open')check(x.status==='Pendiente'&&valid({...x,...p})&&p.start<x.until&&p.initialExposure>0,'Apertura inválida')
  if(k==='event')check(p.time>=x.start,'Momento anterior a la entrada')
  if(k==='close'){check(x.status==='Abierta'&&p.end>x.start&&+p.exit>0&&+p.commission>=0&&+p.spread>=0,'Verifica salida y costos');p.pnl=+p.gross-p.commission-p.spread+Number(p.swap)}
  if(k==='review')p.report=report
@@ -275,7 +423,7 @@ async function submit(f){
  if(k==='macro')version=''
  if(k==='plan'||k==='open'||k==='close')view=3
  if(k==='miss')view=4
- if(k==='event')selected=parent
+ if(parent)focusTrade=parent
  }
  return 'Registro actualizado'
 }
@@ -292,7 +440,8 @@ async function mount(el){
  root.onclick=ev=>{let b=ev.target.closest('button[data-do]');if(!b)return
  let {do:k,v}=b.dataset
  act(async()=>{
- if(k==='tab'){view=+v;version='';selected=''}
+ if(k==='flat'){exportRows();return false}
+ if(k==='tab'){view=+v;focusTrade='';launchPair='';version='';selected=''}
  if(k==='clear')filter={}
  if(k==='version')version=v
  if(k==='plan'){view=2;selected=v}
@@ -301,15 +450,22 @@ async function mount(el){
  if(k==='run'){await save(wrap('run',{cost,results,filter}));return 'Ensayo archivado en Auditoría'}
  })}
  root.onchange=ev=>{let b=ev.target
- if(b.name==='scope'){scope=b.value;selected=version='';filter={};draw()}
+ if(b.name==='scope'){scope=b.value;launchPair='';selected=version='';filter={};draw()}
  if(b.closest('#jfilter')){filter[b.name]=b.value;draw();$('jfilter').open=true}
  if(b.name==='code'){let d=sheet(b.value),f=b.form.elements;f.thesis.value=getNote(b.value);f.news.value=d.catalyst||'';f.invalid.value=d.fragility||''}
- if(b.name==='link'){selected=b.value;draw()}
+ if(b.name==='link'&&b.form?.dataset.form!=='quick'){selected=b.value;draw()}
  }
- root.oninput=ev=>{let f=ev.target.form;if(f?.dataset.form==='plan'&&f.elements.start.value)f.querySelector('output').textContent=risk(Object.fromEntries(new FormData(f))).msg}
+ root.oninput=ev=>{let b=ev.target,f=b.form
+ if(b.id==='jp-paste'){
+ let v=b.value.trim().replace(/(\d),(?=\d{3,6}\b)/g,'$1.'),m=v.match(/([a-z]{3}\/?[a-z]{3}[a-z._-]*)\s+(?:buy |sell )?(\d+(?:\.\d+)?)\s+(?:sl[: ]*)?(\d+(?:\.\d+)?)\s+(?:tp[: ]*)?(\d+(?:\.\d+)?)/i)
+ b.dataset.valid=m?'1':'0';if(!m&&v){$('jcalc').textContent='No se reconoció la línea. Verifica los campos antes de guardar.';return}
+ if(m){let q=root.querySelector('form[data-form=quick]');['asset','entry','sl','tp'].forEach((k,i)=>q.elements[k].value=m[i+1]);populate(q,true)}
+ return}
+ if(f?.dataset.form==='quick'){b.dataset.manual='1';populate(f,['asset','start'].includes(b.name));return}
+ if(f?.dataset.form==='plan'&&f.elements.start.value)f.querySelector('output').textContent=risk(Object.fromEntries(new FormData(f))).msg}
  root.onsubmit=ev=>{ev.preventDefault();let f=ev.target;act(()=>submit(f),f)}
  try{await read();draw()}catch(err){root.textContent='Journal · '+err.message}
 }
-return {mount}
+return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''}}
 })()
 

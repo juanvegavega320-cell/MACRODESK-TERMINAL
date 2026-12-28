@@ -1626,7 +1626,7 @@ body .workspace-simple{width:min(100%,var(--max))!important}
 }
 
 </style>
-<link rel="stylesheet" href="journal.css">
+<link rel="stylesheet" href="journal.css?v=quick2">
 </head>
 <body>
 
@@ -5904,7 +5904,7 @@ function crossPage(){
   ${card('Calendario de ambas monedas',eventsFor(...both).map(eventBrief).join('')||note('Sin registros. Verifica ambas agendas antes de decidir.'),btn('Calendario','page','agenda'))}
   ${card('Plan de '+p.pair,`<label>Estado<select data-bind="plan" data-key="stage">${options({'':'Sin decisión',watch:'En observación',expect:'Antes del evento',reaction:'Después del dato',skip:'Descartada',invalid:'Invalidada'},plan.stage)}</select></label>`+
   fields('plan',[['reason','Divergencia y motivo','¿Por qué este cruce y qué le queda por recorrer?'],['window','Ventana y cancelación','Qué debe ocurrir, antes de cuándo y qué anula la idea.'],['zone','Zona H4/H1 y confirmación','Volume Profile, nivel, reacción o cambio de estructura.'],['control','Riesgo compartido y gestión','Idea común, otras posiciones, evento y plan del viernes.']])+
-  `<div class="actions">${btn('Copiar a seguimiento','track',p.pair)}${btn('Abrir seguimiento','open',p.a+'|watch')}</div>`)}</div></div>`;
+  `<div class="actions">${btn('Registrar en Journal','fastJournal',p.pair)+btn('Copiar a seguimiento','track',p.pair)}${btn('Abrir seguimiento','open',p.a+'|watch')}</div>`)}</div></div>`;
 }
 
 function budget(d){
@@ -6020,6 +6020,7 @@ document.addEventListener('click',async ev=>{
       if(!getNote(v).trim()){showToast('Falta la narrativa','Escribe la tesis antes de archivarla.');return;}
       addJournalEntry(v,'Semana del '+weekID+' · '+tilt(sheet(v))+'\n'+getNote(v)+'\nInvalidación · '+(sheet(v).fragility||'—'));
       goDesk('asset',v,'journal');break;
+    case 'fastJournal':JPResearch.fromPair(v);JP_STATE.view='research';openJournalPro();break;
     case 'journal':openJournalPro();break;
     case 'compare':pairFilter=universe.includes(v)?v:'';goDesk('cross');break;
     case 'pair':chosenPair=v;pairFilter='';goDesk('cross');break;
@@ -6118,6 +6119,6 @@ function importDialog(){
 }
 
 </script>
-<script src="journal.js"></script>
+<script src="journal.js?v=quick2"></script>
 </body>
 </html>
