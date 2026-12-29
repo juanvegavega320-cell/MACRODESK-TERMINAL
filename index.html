@@ -3653,7 +3653,7 @@ function renderJournalPro() {
   // --- Bindings por panel ---
   if (JP_STATE.view === "journal") bindJournalPanel();
   if (JP_STATE.view === "metrics") { JPResearch.metrics(document.getElementById("shared-metrics"));renderMetricsCharts(trades); }
-  if (JP_STATE.view === "accounts") { bindAccountsPanel(); JPResearch.control(document.getElementById("account-checkpoints")).catch(err=>{const el=document.getElementById("account-checkpoints");if(el)el.textContent=err.message}); }
+  if (JP_STATE.view === "accounts") { bindAccountsPanel(); if(JPResearch.control)JPResearch.control(document.getElementById("account-checkpoints")).catch(err=>{const el=document.getElementById("account-checkpoints");if(el)el.textContent=err.message}); }
 }
 
 // ============= PANEL: Accounts =============
@@ -6123,6 +6123,6 @@ function importDialog(){
 
 </script>
 <script src="bridge-core.js"></script>
-<script src="journal.js?v=diary63"></script>
+<script src="journal-b5cbf22e.js"></script>
 </body>
 </html>
