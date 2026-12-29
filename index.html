@@ -2331,9 +2331,12 @@ function setSetting(k, v) {
 
 // -------- Accounts (multi-broker, hasta 5) --------
 function getAccounts() { return Array.isArray(STATE.accounts) ? STATE.accounts : (STATE.accounts = []); }
+function archivedAccount(a){
+ return /^pepperstone$/i.test(String(a.broker||'').trim())&&/^live 2[.,]5k$/i.test(String(a.name||'').trim())
+}
 function addAccount({ name, broker, type, size, currency, notes }) {
   const arr = getAccounts();
-  if (arr.length >= 8) return false;
+  if (arr.filter(a=>!archivedAccount(a)).length >= 8) return false;
   arr.push({
     id: "acc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
     name: (name || "").trim() || ("Cuenta " + (arr.length + 1)),
@@ -3599,7 +3602,7 @@ function renderJournalPro() {
   if (!el.classList.contains("open")) return;
 
   const trades = getTrades();
-  const accounts = getAccounts();
+  const accounts = getAccounts().filter(a=>!archivedAccount(a)).map(a=>/^orion$/i.test(a.broker)&&/^10k swing [123]$/i.test(a.name)?{...a,type:'challenge'}:a);
 
   el.innerHTML = `
     <div class="jp-topbar">
@@ -3624,13 +3627,13 @@ function renderJournalPro() {
     <div class="jp-body">
       ${JP_STATE.view === "research" ? '<div id="jr-root"></div>' : ""}
       <div class="jp-panel ${JP_STATE.view === 'journal' ? 'active' : ''}" id="jp-panel-journal">
-        ${renderJournalPanel(trades, accounts)}
+        ${renderJournalPanel(trades, JP_STATE.form.id?getAccounts():accounts)}
       </div>
       <div class="jp-panel ${JP_STATE.view === 'metrics' ? 'active' : ''}" id="jp-panel-metrics">
-        <div class="jr" id="shared-metrics"></div><h3>Archivo manual</h3>${renderMetricsPanel(trades, accounts)}
+        <div class="jr" id="shared-metrics"></div><h3>Archivo manual</h3>${renderMetricsPanel(trades, getAccounts())}
       </div>
       <div class="jp-panel ${JP_STATE.view === 'accounts' ? 'active' : ''}" id="jp-panel-accounts">
-        ${renderAccountsPanel(accounts)}
+        <div class="jr" id="account-checkpoints"></div>${renderAccountsPanel(accounts)}
       </div>
     </div>
   `;
@@ -3650,7 +3653,7 @@ function renderJournalPro() {
   // --- Bindings por panel ---
   if (JP_STATE.view === "journal") bindJournalPanel();
   if (JP_STATE.view === "metrics") { JPResearch.metrics(document.getElementById("shared-metrics"));renderMetricsCharts(trades); }
-  if (JP_STATE.view === "accounts") bindAccountsPanel();
+  if (JP_STATE.view === "accounts") { bindAccountsPanel(); JPResearch.control(document.getElementById("account-checkpoints")).catch(err=>{const el=document.getElementById("account-checkpoints");if(el)el.textContent=err.message}); }
 }
 
 // ============= PANEL: Accounts =============
@@ -3669,7 +3672,7 @@ function renderAccountsPanel(accounts) {
     <div style="max-width: 1100px;">
       <h3 style="margin:0 0 6px; font-family:var(--mono); font-size:13px; letter-spacing:2px; text-transform:uppercase;">Cuentas Trading</h3>
       <p style="color:var(--text-dim); font-size:12px; margin:0 0 18px;">
-        Agregá hasta <strong>8 cuentas</strong> (Pepperstone live, Darwinex Zero, Orion Funded, demo challenges, etc.). Luego en cada trade elegí con cuáles se ejecutó.
+        Hasta 8 cuentas activas. ${getAccounts().filter(archivedAccount).map(a=>escapeHtml(a.name)+" · Archivada, historial conservado.").join(" ")}
       </p>
 
       <div class="jp-accounts">
@@ -6120,6 +6123,6 @@ function importDialog(){
 
 </script>
 <script src="bridge-core.js"></script>
-<script src="journal.js?v=diary62"></script>
+<script src="journal.js?v=diary63"></script>
 </body>
 </html>
