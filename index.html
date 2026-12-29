@@ -3617,7 +3617,7 @@ function renderJournalPro() {
         <button class="jp-tab ${JP_STATE.view === 'accounts' ? 'active' : ''}" data-view="accounts">🏦 Cuentas</button>
       </div>
       <div class="jp-actions">
-        <button class="btn sm" id="jp-export" title="Exportar trades + cuentas a CSV">⬇ CSV</button>
+        <button class="btn sm" id="jp-export" title="Exportar todas las muestras y el archivo manual">⬇ CSV</button>
         <button class="btn sm" id="jp-close" title="Cerrar">✕ Cerrar</button>
       </div>
     </div>
@@ -3627,7 +3627,7 @@ function renderJournalPro() {
         ${renderJournalPanel(trades, accounts)}
       </div>
       <div class="jp-panel ${JP_STATE.view === 'metrics' ? 'active' : ''}" id="jp-panel-metrics">
-        ${renderMetricsPanel(trades, accounts)}
+        <div class="jr" id="shared-metrics"></div><h3>Archivo manual</h3>${renderMetricsPanel(trades, accounts)}
       </div>
       <div class="jp-panel ${JP_STATE.view === 'accounts' ? 'active' : ''}" id="jp-panel-accounts">
         ${renderAccountsPanel(accounts)}
@@ -3644,12 +3644,12 @@ function renderJournalPro() {
   });
 
   document.getElementById("jp-close").addEventListener("click", closeJournalPro);
-  document.getElementById("jp-export").addEventListener("click", exportTradesCSV);
+  document.getElementById("jp-export").addEventListener("click", ()=>JPResearch.combinedCSV().catch(err=>showToast("CSV",err.message,"error")));
 
   if(JP_STATE.view==="research") JPResearch.mount(document.getElementById("jr-root"));
   // --- Bindings por panel ---
   if (JP_STATE.view === "journal") bindJournalPanel();
-  if (JP_STATE.view === "metrics") renderMetricsCharts(trades);
+  if (JP_STATE.view === "metrics") { JPResearch.metrics(document.getElementById("shared-metrics"));renderMetricsCharts(trades); }
   if (JP_STATE.view === "accounts") bindAccountsPanel();
 }
 
@@ -6120,6 +6120,6 @@ function importDialog(){
 
 </script>
 <script src="bridge-core.js"></script>
-<script src="journal.js?v=diary61"></script>
+<script src="journal.js?v=diary62"></script>
 </body>
 </html>
