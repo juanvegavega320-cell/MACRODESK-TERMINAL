@@ -75,7 +75,7 @@ async function save(...a){await io('events',a);await read()}
 const local=()=>records.filter(x=>x.scope===scope)
 function trades(enrich=true){
  let list=local().filter(x=>x.kind==='plan').map(p=>{
- let history=local().filter(x=>x.parent===p.id),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
+ let history=records.filter(x=>x.parent===p.id||(p.mtKey&&x.archiveKey===p.mtKey&&x.kind==='reflection')),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
  let x={...p,...o,...c,id:p.id,history,plan:p,status:c?'Cerrada':m?'Omitida':o?'Abierta':'Pendiente',miss:m}
  for(let y of history.filter(y=>y.kind==='extra'))for(let k of [...Object.keys(definitions),...signals.map(v=>'signal_'+v)])if(!x[k]&&y[k])x[k]=y[k]
  let reflection=last('reflection')
@@ -300,6 +300,91 @@ let source='',watching=false,reading=false,bridgeError=''
 
 let mtDir=null
 const prefKey=k=>'macrodesk.monitor.v2.'+k
+function archiveEvents(f){
+ const known=new Set(records.filter(r=>r.kind==='plan'||r.kind==='ledger').map(r=>r.mtKey))
+ const result=[]
+ for(const i of f.data.items){
+  const mtKey=makeMtKey(f,i)
+  if(i.pos||known.has(mtKey)||records.some(t=>t.kind==='plan'&&t.account===f.account&&(t.ticket===i.id||t.ticket===i.first.ticket||(t.asset===symbol(i.first.asset)&&t.start===i.first.time))))continue
+  const a=i.first
+  result.push({...wrap('ledger',{mtKey,account:f.account,currency:f.data.currency,ticket:i.id,
+   asset:symbol(a.asset),start:a.time,end:i.last.time,side:a.side,entry:a.price,exit:i.last.price,
+   lots:a.lots,sl:a.sl||null,tp:a.tp||null,pnl:i.pnl,deals:i.deals,valid:i.valid,
+   category:mtPurpose(f,i)||'Sin clasificar'}),scope:'Histórico'})
+ }
+ return result
+}
+function archiveRows(){
+ const plans=new Set(records.filter(r=>r.kind==='plan').map(r=>r.mtKey))
+ const m=new Map()
+ for(const r of records)if(r.kind==='ledger'&&!plans.has(r.mtKey)&&!m.has(r.mtKey))m.set(r.mtKey,r)
+ return Array.from(m.values(),r=>{
+ const history=records.filter(y=>y.kind==='reflection'&&y.archiveKey===r.mtKey)
+ const purpose=records.findLast(y=>y.kind==='mtPurpose'&&y.mtKey===r.mtKey)
+ const last=history.at(-1)
+ const category=purpose&&(!last||purpose.at>last.at)?purpose.purpose:last?.category||r.category
+ return {...r,history,category:category==='Pendiente'?'Sin clasificar':category,
+ status:r.valid?'Cerrada':'Revisión',capture:'Archivo MT5',riskSource:'Riesgo inicial sin confirmar · primera y última ejecución'}
+ })
+}
+function diaryRows(){
+ return trades(false).filter(t=>!t.miss).concat(scope==='Histórico'?archiveRows():[])
+}
+function allRows(){
+ let old=scope,out=[]
+ try{for(scope of ['Forward','Histórico','Real'])out.push(...diaryRows())}finally{scope=old}
+ return out
+}
+function overviewLedger(){
+ let rows=allRows(),closed=rows.filter(t=>t.status==='Cerrada'),review=rows.filter(t=>t.status==='Revisión')
+ const valid=closed.filter(t=>t.category!=='Mantenimiento')
+ for(let t of valid)t.cohort=t.account+' · '+t.category
+ const breakdown=key=>table('Grupo|Cierres|Positivos|Neto|Promedio|Con riesgo|R media',group(valid,key).map(([name,a])=>{
+ let b=a.filter(t=>Number.isFinite(t.r)),total=sum(a.map(t=>+t.pnl))
+ return [name,a.length,a.filter(t=>t.pnl>0).length,n(total),n(total/a.length),b.length,b.length?n(avg(b.map(t=>t.r))):'—']
+ }))
+ return card('Operaciones compartidas · todas las muestras',tiles([['Cierres válidos',valid.length],['Mantenimiento',closed.length-valid.length],['Revisar',review.length],['Sin clasificar',valid.filter(t=>t.category==='Sin clasificar').length]])+
+ '<p>Incluye cierres sin clasificar. Mantenimiento y posiciones incompletas se cuentan aparte. R requiere riesgo inicial. Cada cuenta se expresa en su propia moneda. Los registros manuales originales se muestran en el panel inferior, sin sumarlos a MT5.</p>'+breakdown('account')+
+ '<h3>Calidad de ejecución por cuenta</h3>'+breakdown('cohort')+
+ '<p>Para evaluar un modelo usa Investigación → Estadísticas y filtra por clasificación. El archivo sin riesgo confirmado solo aporta resultados monetarios.</p>')
+}
+async function metrics(el){
+ try{await read();el.innerHTML=overviewLedger()}catch(err){el.textContent=err.message}
+}
+async function combinedCSV(){
+ await read()
+ const accounts=getAccounts(),names=Object.fromEntries(accounts.map(a=>[a.id,a.name]))
+ const columns=['Origen','Muestra','Cuenta','Moneda','ID','Activo','Lado','Inicio','Fin','Estado','Lotes','Entrada','Salida','SL','TP','Riesgo','Neto','R','Categoría','Disciplina','Notas','Ejecuciones','Datos manuales']
+ const data=allRows().map(t=>[t.capture||'Investigación',t.scope,t.account,t.currency,t.ticket||t.id,t.asset,t.side,t.start,t.end,t.status,t.lots,t.entry,t.exit,t.sl,t.tp,t.initialExposure||t.risk,t.pnl,t.r,t.category,t.rules,
+ [t.lesson,...t.history.filter(h=>h.kind==='reflection').map(h=>[h.stage,h.feeling,h.discipline,h.note].filter(Boolean).join(' · '))].filter(Boolean).join('\n'),JSON.stringify(t.deals||[]),''])
+ for(const t of getTrades())data.push(['Manual','Archivo',(t.accountsUsed||[]).map(id=>names[id]||id).join(' / '),'',t.id,t.asset,t.side,t.date+' '+(t.timeOpen||''),t.timeClose,'Manual',t.lotSize,t.entryPrice,t.exitPrice,t.stopLoss,t.takeProfit,'',t.pnl,'','',t.rulesFollowed,t.notes,'',JSON.stringify({tesis:t.thesis,tipo:t.thesisType,etiquetas:t.tags,informe:t.tradeReportUrl,roi:t.roi,min:t.holdMinutes,salida:t.exitLogic,riesgo:t.riskPct,tipoRiesgo:t.riskType})])
+ const cell=v=>{let s=String(v??'');if(/^\s*[-=+@]/.test(s)&&!Number.isFinite(+s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+ download('MacroDesk-'+bogotaDate()+'.csv','\uFEFF'+[columns,...data].map(r=>r.map(cell).join(',')).join('\r\n'))
+}
+function orionDefaults(d,account){
+ if(!/^OGMInternational-Server$/i.test(d.server)||d.currency!=='USD')return {}
+ let alias=String(account).toUpperCase()
+ let big=['25K NEW','25K OLD'].includes(alias)
+ if(!big&&!/^10K SWING [123]$/.test(alias))return {}
+ return {program:big?'Orion 3step':'Orion Standard Swing',phase:big?(alias==='25K NEW'?'3':'2'):'1',source:'Orion · 29/12/2026 · comprobar al cambiar de fase',measure:'Menor de ambas',initial:big?25000:10000,mode:'Estático',max:big?5:10,days:30}
+}
+function limits(f){
+ let c=profileMT(f.data.key)
+ return c.program||c.mode||c.floor?c:{...orionDefaults(f.data,f.account),...c}
+}
+function noteTools(){
+ return '<details><summary>Revisar reflexión en este navegador</summary><p>Busca palabras en tu texto para sugerir preguntas. No envía datos ni modifica la ficha.</p>'+btn('Revisar texto','reviewText')+'<p id="diary-reply" role="status" style="white-space:pre-wrap"></p></details>'
+}
+function prompts(note){
+ const questions=[
+ [/miedo|ansiedad|nervio|pánico/i,'¿Qué dato objetivo justificaba intervenir en ese momento?'],
+ [/stop|break even|\bbe\b/i,'¿Había un BOS y al menos 1R cuando moviste el stop?'],
+ [/fomo|impuls|recuperar|venganza/i,'¿Habrías tomado esta entrada sin conocer tu resultado anterior?'],
+ [/noticia|cpi|nfp|fomc/i,'¿Qué evento estaba previsto y qué regla aplicaste?'],
+ [/smt|barrido|fvg|liquidez/i,'¿Qué confirmación viste antes de entrar y en qué temporalidad?']
+ ]
+ return questions.filter(([rx])=>rx.test(note)).map(([,q])=>q).join('\n')||'¿Qué invalidaba tu tesis? ¿Qué decisión repetirías con el resultado oculto?'
+}
 function profileMT(key){
  try{return JSON.parse(localStorage.getItem(prefKey(key)))||{}}catch{return {}}
 }
@@ -327,27 +412,30 @@ function accountMetrics(d,c={},time=Date.now()){
 function boardMT(){
  const profiles=[...feeds.values()],missing=getAccounts().filter(a=>!profiles.some(f=>f.account===a.name))
  const rows=profiles.map(f=>{
- let d=f.data,c=profileMT(d.key),m=accountMetrics(d,c)
+ let d=f.data,c=limits(f),m=accountMetrics(d,c)
  const msg=m.remaining==null?'Sin plazo':m.remaining<=0?'Verificar ya':m.remaining<=7?'Revisar · '+m.remaining+' d':m.remaining+' d'
- return [f.account,d.login.slice(-4),d.currency,n(m.gap),n(d.balance),n(d.equity),m.stale?'Anterior':'Reciente',m.last||'—',m.days,m.deadline||'—',msg,n(m.total),n(m.daily)]
+ return [f.account,d.login.slice(-4),d.currency,n(m.gap),n(d.balance),n(d.equity),m.stale?'Anterior':'Reciente',m.last||'—',m.days,m.deadline||'—',msg,n(m.total),n(m.daily),m.total==null?'—':m.total<=0?'🔴 Límite':!c.max||c.mode!=='Estático'?'Verificar':m.total<=.1*c.initial*c.max/100?'🔴 ≤10 %':m.total<=.25*c.initial*c.max/100?'🟠 ≤25 %':'Más del 25 %']
  })
  const warnings=profiles.map(f=>{
- let m=accountMetrics(f.data,profileMT(f.data.key)),notes=[]
+ let m=accountMetrics(f.data,limits(f)),notes=[]
  if(m.remaining!=null&&m.remaining<=7)notes.push('revisar inactividad en el portal')
  if([m.total,m.daily].some(x=>x!=null&&x<=0))notes.push('umbral alcanzado en la lectura')
+ const rules=limits(f)
+ if(m.total!=null&&rules.mode==='Estático'&&m.total>0&&m.total<=.25*rules.initial*rules.max/100)notes.push('queda hasta el 25 % del límite total')
+ if(rules.program&&m.daily==null&&!m.stale)notes.push('mínimo diario sin verificar o vencido')
  if(m.stale)notes.push('lectura anterior')
  return notes.length?'<p style="color:#ffbe85">⚠ '+e(f.data.server+' · '+f.data.login.slice(-4)+' · '+notes.join(' · '))+'</p>':''
  }).join('')
- return card('Cuentas · supervisión local',warnings+table('Cuenta|MT5|Divisa|Δ inicial|Balance|Equidad|Lectura|Última ejecución|Días¹|Revisar hacia|Aviso|Distancia total|Distancia diaria',rows)+
+ return card('Cuentas · supervisión local',warnings+table('Cuenta|MT5|Divisa|Δ inicial|Balance|Equidad|Lectura|Última ejecución|Días¹|Revisar hacia|Aviso|Distancia total|Distancia diaria|Margen total restante',rows)+
  '<p>¹ Desde la actividad confirmada o la última entrada observada, en días de Bogotá. Plazo orientativo de 30 días para Orion y WSF salvo ajuste. Un archivo anterior puede omitir operaciones. Comprueba el portal de la firma antes de asumir una fecha o un límite. Las distancias indican cuánto separa la lectura del umbral, sin proyección de costos.</p>'+
  (missing.length?'<p>Sin asociar en esta sesión · '+missing.map(a=>e(a.name)).join(' · ')+'</p>':'')+
- profiles.map(f=>{let m=accountMetrics(f.data,profileMT(f.data.key));return btn((m.remaining!=null&&m.remaining<=7?'⚠ ':'')+f.data.server+' · '+f.data.login.slice(-4),'selectMT',f.data.key)}).join(''))
+ profiles.map(f=>{let m=accountMetrics(f.data,limits(f));return btn((m.remaining!=null&&m.remaining<=7?'⚠ ':'')+f.data.server+' · '+f.data.login.slice(-4),'selectMT',f.data.key)}).join(''))
 }
 function rulesMT(f){
- let d=f.data,c=profileMT(d.key),a=getAccounts().find(a=>a.name===f.account)
+ let d=f.data,c=limits(f),a=getAccounts().find(a=>a.name===f.account)
  const money=(k,l,v)=>num(k,l,c[k]??v??'',false)
  return '<details><summary>Reglas y alertas de esta cuenta · '+e(f.account)+'</summary>'+
- '<p>Transcribe los límites del portal. Para un límite móvil usa el saldo mínimo vigente y su vencimiento. Indica el mínimo diario en dinero, no el importe que puedes perder. Las horas se introducen en Bogotá. Al vencer el dato se oculta el cálculo. Estas reglas se guardan en este navegador.</p>'+
+ '<p>Las plantillas Orion se asignan por servidor y nombre vinculado. Confirma fase y programa. Menor de ambas es una estimación conservadora. El mínimo diario requiere el dato vigente del portal. Para un límite móvil usa el saldo mínimo vigente y su vencimiento. Indica el mínimo diario en dinero, no el importe que puedes perder. Las horas se introducen en Bogotá. Al vencer el dato se oculta el cálculo. Estas reglas se guardan en este navegador.</p>'+
  form('limitsMT',field('program','Programa exacto',c.program)+field('phase','Fase',c.phase)+field('source','Fuente o fecha de verificación',c.source)+field('measure','Variable que vigila la firma',c.measure,['','Menor de ambas','Balance','Equidad'])+
  money('initial','Capital inicial',a?.size)+field('mode','Regla total',c.mode,['','Estático','Umbral del portal'])+money('max','Pérdida total estática %')+money('floor','Mínimo total del portal')+field('expiry','Mínimo total válido hasta',c.expiry,'datetime-local')+money('daily','Mínimo diario del portal')+field('reset','Próximo reinicio diario',c.reset,'datetime-local')+
  money('days','Días de inactividad permitidos')+field('activity','Última actividad confirmada',c.activity,'date')+field('deadline','Fecha límite indicada por firma',c.deadline,'date'),'Guardar reglas')+'</details>'
@@ -386,13 +474,14 @@ function monitor(){
  let feed=feeds.get(source),d=feed?.data
  let intro=card('MT5   /   Monitor local',`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+'<p id="mtstate" role="status">'+e(bridgeError||'La lectura se detiene al cerrar la pestaña. El historial se actualiza al volver a elegir el archivo.')+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
  intro+='<div id="mtboard">'+boardMT()+'</div>'
+ if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas','<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
  if(!d)return intro
  intro+=rulesMT(feed)
  let names=getAccounts().map(x=>x.name)
  return intro+card(d.key+' · '+d.currency,`<div id="mtlive">${mtLive(d)}</div><p>Horas convertidas a Bogotá con UTC del servidor en minutos. Verifica el desfase histórico si hubo cambio de horario. Los saldos son los de la última lectura. Los límites de evaluación no se deducen del saldo.</p>`+
  (feed.active?btn('Pausar incorporación','pauseMT')+'<p>'+e(feed.account+' · '+feed.scope)+' · Registro automático local habilitado.</p>':
- form('enroll',field('account','Vincular con cuenta',feed.account,[['','Selecciona'],...names],true)+num('offset','UTC servidor · minutos',d.offset)+field('dest','Muestra',profileMT(d.key).dest||scope,['Forward','Histórico','Real'])+'<p>Incorpora a Journal las posiciones simples con stop, objetivo y riesgo inicial disponibles. Revisa antes las posiciones ya registradas a mano. La sincronización manual del Journal también incluirá las fichas creadas.</p>','Activar para esta cuenta')))+
- card('Ejecuciones y posiciones · últimas 100',`<p>Las entradas múltiples, reversiones o historiales incompletos quedan en revisión. El neto incluye comisión, swap y cargos de las ejecuciones. El riesgo sugerido se estima en la moneda de cuenta sin costos.</p>`+btn('Actualizar listado','refreshMT')+'<div id="mtlist">'+mtRows(feed)+'</div>')
+ form('enroll',field('account','Vincular con cuenta',feed.account,[['','Selecciona'],...names],true)+num('offset','UTC servidor · minutos',d.offset)+field('dest','Muestra',profileMT(d.key).dest||scope,['Forward','Histórico','Real'])+'<p>Archiva cierres previos en Histórico. Incorpora a Journal las posiciones simples con stop, objetivo y riesgo inicial disponibles. Revisa antes las posiciones ya registradas a mano. La sincronización manual del Journal también incluirá las fichas creadas.</p>','Activar para esta cuenta')))+
+ card('Ejecuciones y posiciones',`<p>Las entradas múltiples, reversiones o historiales incompletos quedan en revisión. El neto incluye comisión, swap y cargos de las ejecuciones. El riesgo sugerido se estima en la moneda de cuenta sin costos.</p>`+btn('Actualizar listado','refreshMT')+'<div id="mtlist">'+mtRows(feed)+'</div>')
 }
 function mtLive(d){
  let deals=d.items.flatMap(x=>x.deals),first=deals.reduce((v,x)=>v&&v<x.time?v:x.time,''),net=deals.reduce((v,x)=>v+x.profit+x.commission+x.fee+x.swap,0)
@@ -414,14 +503,14 @@ async function labelMT(d){
 }
 function mtPurpose(f,i){
  const key=makeMtKey(f,i)
- return records.findLast(x=>x.kind==='mtPurpose'&&x.mtKey===key)?.purpose||(i.confirmedMaintenance?'Mantenimiento':'')
+ const tag=records.findLast(x=>(x.kind==='mtPurpose'&&x.mtKey===key)||(x.kind==='reflection'&&x.archiveKey===key));return tag?.purpose||tag?.category||(i.confirmedMaintenance?'Mantenimiento':'')
 }
 function maintenanceSummary(f){
  const a=f.data.items.filter(x=>mtPurpose(f,x)==='Mantenimiento')
  return a.length?'<p>Mantenimiento · '+a.length+' posiciones · Neto '+n(sum(a.map(x=>x.pnl)))+' '+e(f.data.currency)+' · Excluidas de la estrategia. El saldo del bróker conserva sus costos.</p>':''
 }
 function mtRows(feed){
- return maintenanceSummary(feed)+(feed.data.items.slice(0,100).map(i=>{
+ return maintenanceSummary(feed)+(feed.data.items.map(i=>{
  let purpose=mtPurpose(feed,i),excluded=purpose==='Mantenimiento',k=makeMtKey(feed,i),p=records.find(x=>x.kind==='plan'&&x.mtKey===k)
  return '<details><summary>'+e(i.first.asset+' · '+i.first.time+' · '+(i.pos?'Abierta':'Cerrada')+' · '+n(i.pnl)+' · '+(excluded?'Mantenimiento':!i.valid?'Revisión':p?'Vinculada':i.risk?'Riesgo estimable':'Pendiente'))+'</summary>'+table('Bogotá|Ticket|Lado|Vol.|Precio|SL|TP|Bruto|Comisión|Swap|Cargo|Causa',i.deals.map(v=>[v.time,v.ticket,v.side,v.lots,v.price,v.sl,v.tp,v.profit,v.commission,v.swap,v.fee,v.cause]))+
  (!i.pos&&!p?btn(excluded?'Quitar mantenimiento':'Marcar mantenimiento','purposeMT',i.id):'')+(!excluded&&!p&&i.valid&&feed.active?form('manualMT',`<input type="hidden" name="position" value="${e(i.id)}">`+num('risk','Riesgo inicial en dinero',i.risk||'')+num('sl','Stop inicial',i.first.sl||'')+num('tp','Objetivo inicial',i.first.tp||''),'Confirmar e incorporar'):'')+'</details>'
@@ -438,7 +527,7 @@ function mtBuild(f,i,manual){
  if(!valid({entry:a.price,side:a.side,sl,tp,risk}))return []
  if(records.some(x=>x.kind==='plan'&&x.account===f.account&&(x.ticket===a.ticket||x.ticket===i.id||(x.asset===symbol(a.asset)&&x.start===a.time))))return []
  let asset=symbol(a.asset),start=a.time,ctx=scopeMT!=='Histórico'&&start.slice(0,10)===bogotaDate()&&deskWeek(bogotaDate())===weekID?snapDesk(asset,start,''):{}
- plan=event('plan',{...ctx,account:f.account,idea:mtKey,asset,side:a.side,entry:a.price,sl,tp,risk,start,until:shift(start,24),ticket:i.id,capture:'MT5 Bridge',riskSource:manual?'Confirmado':'Estimación MT5',retro:true})
+ plan=event('plan',{...ctx,currency:f.data.currency,account:f.account,idea:mtKey,asset,side:a.side,entry:a.price,sl,tp,risk,start,until:shift(start,24),ticket:i.id,capture:'MT5 Bridge',riskSource:manual?'Confirmado':'Estimación MT5',retro:true})
  event('open',{parent:plan.id,start,entry:a.price,lots:a.lots,initialExposure:risk})
  }
  if(plan.account!==f.account||plan.scope!==scopeMT)return []
@@ -458,6 +547,7 @@ function mtBuild(f,i,manual){
 async function ingest(f,manual){
  let add=f.data.items.filter(i=>!manual||i.id===manual.position).flatMap(i=>mtBuild(f,i,manual))
  if(manual)check(add.length,'Verifica niveles y riesgo o revisa si existe un registro manual coincidente.')
+ if(!manual)add.push(...archiveEvents(f))
  if(add.length){await io('events',add);records.push(...add)}
  return add.length
 }
@@ -567,8 +657,8 @@ async function submit(f){
  let b=await createImageBitmap(p.photo),c=document.createElement('canvas'),scale=Math.min(1,1440/b.width);c.width=b.width*scale;c.height=b.height*scale;c.getContext('2d').drawImage(b,0,0,c.width,c.height);p.photo=c.toDataURL('image/jpeg',.8)
  }else delete p.photo
  if(k==='reflection'){
- check(diary&&p.note.trim()&&trades(false).some(t=>t.id===parent&&!t.miss),'Selecciona una ficha y escribe tu reflexión.')
- await save(wrap('reflection',{...p,parent}))
+ check(diary&&p.note.trim()&&diaryRows().some(t=>t.id===parent&&!t.miss),'Selecciona una ficha y escribe tu reflexión.')
+ await save(wrap('reflection',{...p,parent,archiveKey:records.find(r=>r.id===parent&&r.kind==='ledger')?.mtKey}))
  return 'Reflexión guardada en la misma ficha.'
  }
  if(p.asset){p.asset=symbol(p.asset);check(/^[A-Z0-9._-]{2,30}$/.test(p.asset),'Símbolo inválido')}
@@ -591,7 +681,7 @@ async function submit(f){
  await labelMT(data)
  Object.assign(feed,{account:p.account,scope:p.dest,offset:+p.offset,data})
  let count=await ingest(feed)
- setMT(source,{account:p.account,dest:p.dest});feed.active=true;scope=p.dest;filter={}
+ setMT(source,{account:p.account,dest:p.dest,offset:+p.offset});feed.active=true;scope=p.dest;filter={}
  return 'Incorporación local activa · '+count+' registros nuevos. Comprueba la pestaña Operaciones.'
  }
  if(k==='fastclose'){
@@ -690,9 +780,9 @@ function reflections(x){
  return x.history.filter(y=>y.kind==='reflection').map(y=>`<article><strong>${e(y.stage)} · ${e(y.category)}</strong><p>${e(y.at.slice(0,16).replace('T',' '))} UTC · ${e(y.feeling||'Sin emoción indicada')} · Plan: ${e(y.discipline||'Sin evaluar')}</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${e(y.note)}</div>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img alt="Captura del análisis" src="'+e(y.photo)+'">':''}</article>`).reverse().join('')
 }
 function diaryPage(){
- let rows=trades(false).filter(x=>!x.miss).sort((a,b)=>b.start.localeCompare(a.start))
+ let rows=diaryRows().sort((a,b)=>b.start.localeCompare(a.start))
  let x=rows.find(t=>t.id===chosen)||rows[0]
- let intro='<p>Fichas compartidas con Investigación · Hora de Bogotá. Los archivos pendientes de validación siguen en MT5 Bridge. El CSV superior y Métricas corresponden al archivo manual.</p>'
+ let intro=(scope!=='Histórico'&&archiveRows().length?btn('Abrir Histórico · '+archiveRows().length+' posiciones','archiveView'):'')+'<p>Fichas compartidas con Investigación · Hora de Bogotá. Los archivos pendientes de validación siguen en MT5 Bridge. Los cierres recuperados están en Histórico. CSV incluye todas las muestras y el archivo manual.</p>'
  if(!x)return intro+card('Sin fichas en esta muestra','<p>Elige otra muestra o revisa Investigación → MT5 Bridge. Para una idea nueva usa Registro rápido.</p>')
  chosen=x.id
  let last=x.history.findLast(y=>y.kind==='reflection')
@@ -700,10 +790,10 @@ function diaryPage(){
  card(x.asset+' · '+x.account+' · '+x.status,tiles([['Entrada',x.entry],['SL inicial',x.sl],['TP inicial',x.tp],['Lotes',x.lots??'—'],['Riesgo inicial',n(x.initialExposure||x.risk)],['Salida',x.exit??'—'],['Neto',n(x.pnl)],['Resultado',x.end?n(x.r)+' R':'—']])+
  '<p>'+e(x.start+' → '+(x.end||x.status)+' · '+(x.capture||'Plan')+' · '+(x.riskSource||'Verifica el riesgo inicial'))+'</p>')+
  card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
- field('category','Clasificación',last?.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
+ field('category','Clasificación',x.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
  '<label style="grid-column:1/-1">Tesis, decisiones y aprendizaje<textarea name="note" required maxlength="15000" rows="5" placeholder="¿Qué vi? ¿Qué hice? ¿Qué repetiría o cambiaría?"></textarea></label>'+
  photo+'<p>En Windows, haz clic en el texto y pulsa Windows + H para dictar. Revisa la transcripción antes de guardar.</p>','Guardar reflexión')+
- '<p>Se añade una nota por vez. Mantén abierta esta ficha hasta guardar. Mantenimiento queda fuera de las estadísticas de Investigación.</p>')+reflections(x)
+ noteTools()+'<p>Se añade una nota por vez. Mantén abierta esta ficha hasta guardar. Mantenimiento queda fuera de las estadísticas de Investigación.</p>')+reflections(x)
 }
 function connectDiary(){
  const host=$('journal-pro')
@@ -734,6 +824,11 @@ async function mount(el,isDiary=false){
  root.onclick=ev=>{let b=ev.target.closest('button[data-do]');if(!b)return
  let {do:k,v}=b.dataset
  act(async()=>{
+ if(k==='archiveView'){scope='Histórico';filter={};chosen='';return}
+ if(k==='reviewText'){
+ $('diary-reply').textContent=prompts(root.querySelector('textarea[name=note]').value)
+ return false
+ }
  if(k==='refreshDiary')return 'Ficha actualizada'
  if(k==='copyCoach'){
  const {filter,...summary}=report
@@ -746,6 +841,22 @@ async function mount(el,isDiary=false){
  const purpose=mtPurpose(f,i)==='Mantenimiento'?'Pendiente':'Mantenimiento'
  await save(wrap('mtPurpose',{mtKey:makeMtKey(f,i),purpose,pnl:i.pnl,currency:f.data.currency,asset:i.first.asset,start:i.first.time}))
  return 'Clasificación · '+purpose
+ }
+ if(k==='resumeKnown'){
+ check(!reading,'Espera a que termine la lectura.')
+ let total=0
+ for(const [key,f] of feeds){
+ let c=profileMT(key)
+ if(f.active||!c.account||c.account!==f.account||!['Forward','Real','Histórico'].includes(c.dest))continue
+ check(![...feeds.values()].some(g=>g!==f&&g.account===c.account),'Revisa asociaciones duplicadas.')
+ check(!records.some(r=>r.mtKey&&r.account===c.account&&!r.mtKey.startsWith(key+'#')),'Identidad distinta en el historial.')
+ let d=decodeDeskMT5(await (await f.handle.getFile()).text(),c.offset)
+ check(d.key===key,'Revisa la identidad del archivo.')
+ await labelMT(d)
+ Object.assign(f,{data:d,scope:c.dest,offset:d.offset})
+ await ingest(f);f.active=true;total++
+ }
+ return 'Cuentas reactivadas · '+total+' · Revisa Journal → Histórico'
  }
  if(k==='folderMT')return await folderMT()
  if(k==='pickMT'){await pickMT();return 'Comprueba la identidad de la cuenta antes de activar la incorporación.'}
@@ -780,6 +891,6 @@ async function mount(el,isDiary=false){
  root.onsubmit=ev=>{ev.preventDefault();let f=ev.target;act(()=>submit(f),f)}
  try{await read();draw()}catch(err){root.textContent='Journal · '+err.message}
 }
-return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''}}
+return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV}
 })()
 
