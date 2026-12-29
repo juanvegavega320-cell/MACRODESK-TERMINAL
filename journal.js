@@ -78,6 +78,9 @@ function trades(enrich=true){
  let history=local().filter(x=>x.parent===p.id),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
  let x={...p,...o,...c,id:p.id,history,plan:p,status:c?'Cerrada':m?'Omitida':o?'Abierta':'Pendiente',miss:m}
  for(let y of history.filter(y=>y.kind==='extra'))for(let k of [...Object.keys(definitions),...signals.map(v=>'signal_'+v)])if(!x[k]&&y[k])x[k]=y[k]
+ let reflection=last('reflection')
+ x.category=reflection?.category||'Sin clasificar'
+ if(reflection?.discipline&&!x.rules)x.rules=reflection.discipline
  if(c){x.r=c.pnl/(o?.initialExposure||p.risk);x.month=c.end.slice(0,7);x.hour=x.start.slice(11,13);x.day=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(x.start+'Z').getUTCDay()];x.duration=(Date.parse(c.end+'Z')-Date.parse(x.start+'Z'))/60000}
  return x})
  for(let x of list){let prev=list.filter(v=>v.account===x.account&&v.end&&v.end<=x.start&&v.id!==x.id).sort((a,b)=>b.end.localeCompare(a.end))[0]
@@ -93,7 +96,7 @@ const table=(heads,rows)=>rows.length?`<div class="jt"><table><thead><tr>${heads
 const tiles=a=>'<div class="jg">'+a.map(([k,v])=>`<div class="jstat">${e(k)}<strong>${e(v)}</strong></div>`).join('')+'</div>'
 const fmt=p=>p.asset+' · '+p.side+' · '+p.start.replace('T',' ')+' · '+p.account
 const models=['Divergencia','Expectativas','Reacción'],types=['Límite','Absorción','BOS','BOS + retroceso','Barrido','CHoCH','SMT','Desplazamiento']
-const keys={asset:'Par',account:'Cuenta',model:'Modelo',type:'Entrada',tf:'Marco',session:'Sesión',day:'Día',hour:'Hora',month:'Mes',confidence:'Convicción',mood:'Estado',sleep:'Horas de sueño',intent:'Origen',stress:'Estrés',focus:'Foco',grade:'Nota',rules:'Disciplina',news:'Evento',vol:'Volatilidad',cot:'COT',yields:'Bonos',zone:'Zona',reason:'Salida',error:'Error',manual:'Versión',side:'Dirección',deviation:'Tamaño',idea:'Idea',rr:'R/R'}
+const keys={category:'Clasificación',asset:'Par',account:'Cuenta',model:'Modelo',type:'Entrada',tf:'Marco',session:'Sesión',day:'Día',hour:'Hora',month:'Mes',confidence:'Convicción',mood:'Estado',sleep:'Horas de sueño',intent:'Origen',stress:'Estrés',focus:'Foco',grade:'Nota',rules:'Disciplina',news:'Evento',vol:'Volatilidad',cot:'COT',yields:'Bonos',zone:'Zona',reason:'Salida',error:'Error',manual:'Versión',side:'Dirección',deviation:'Tamaño',idea:'Idea',rr:'R/R'}
 
 let launchPair='',focusTrade='',previous=''
 const choices={
@@ -206,7 +209,7 @@ function exportRows(){
 
 
 function filters(a){return '<div class="jg">'+Object.entries(keys).filter(([k])=>filter[k]||group(a,k).length>1).map(([k,l])=>field(k,l,filter[k],['',...group(a,k).map(x=>x[0])])).join('')+'</div>'+btn('Limpiar filtros','clear')}
-const filtered=a=>a.filter(x=>Object.entries(filter).every(([k,v])=>!v||(x[k]||'Sin dato')==v))
+const filtered=a=>a.filter(x=>x.category!=='Mantenimiento'&&Object.entries(filter).every(([k,v])=>!v||(x[k]||'Sin dato')==v))
 function risk(p){
  let a=trades(false).filter(x=>x.account===p.account&&!x.miss),idea=a.filter(x=>x.idea===p.idea),open=a.filter(x=>!x.end),used=sum(idea.map(x=>+x.pct||100*x.risk/p.base)),live=sum(open.map(x=>100*(x.initialExposure||x.risk)/p.base)),week=deskWeek(p.start.slice(0,10)),closed=a.filter(x=>x.end),net=k=>sum(closed.filter(k).map(x=>+x.pnl)),w=net(x=>x.end.slice(0,10)>=week&&x.end.slice(0,10)<offsetDay(week,7)),mo=net(x=>x.end.startsWith(p.start.slice(0,7))),rr=+(Math.abs((p.tp-p.entry)/(p.entry-p.sl))).toFixed(4)
  let cap=Math.max(0,Math.min(rr<1.5||open.length>=3||mo<=-.04*p.monthBase?0:rr<2||mo<=-.025*p.monthBase?.5:1,1.5-used,2.5-live,2.5+100*(w-sum(open.map(x=>+(x.initialExposure||x.risk))))/p.base))
@@ -249,7 +252,7 @@ function journal(missed){
  let b=x.status==='Pendiente'?form('open',dt('start','Ejecución')+num('entry','Precio real',x.entry)+(x.pipValue?num('lots','Lotes · verifica valor pip del plan'):num('risk','Riesgo ejecutado en dinero',x.risk)+num('lots','Lotes','',false))+photo,'Registrar apertura')+form('miss',field('reason','Motivo del descarte','','text',true),'Descartar'):
  x.status==='Abierta'?card('Cierre rápido · resultado después de costos',form('fastclose',dt('end','Salida')+num('exit','Precio final')+num('pnl','P&L neto firmado')+field('reason','Motivo opcional','',['','TP','SL','BE','Evento','Plazo','Manual']),'Guardar cierre'))+'<details><summary>Gestión y cierre desglosado</summary>'+form('event',dt('time','Momento')+field('action','Acción','',['BE','Stop','Parcial','Noticias','Nota'])+num('floating','Flotante en R','',false)+num('newStop','Nuevo stop','',false)+field('emotion','Emoción')+field('note','Precio, cantidad y motivo','','text',true)+photo,'Anotar cambio')+
  form('close',dt('end','Salida')+num('exit','Precio final')+num('gross','P&L bruto total')+num('commission','Comisión como gasto',0)+num('spread','Spread no incluido',0)+num('swap','Swap con signo',0)+field('reason','Salida','',['','TP','SL','BE','Evento','Plazo','Manual'])+field('rules','Respeté el plan','',['','Sí','No'])+field('grade','Calificación','',['','A+','A','B','C','D'])+field('error','Diagnóstico','',['Indeterminado','Varianza','Macro','Par','Entrada temprana','Entrada tardía','Stop','Objetivo','Emoción','Exposición','Incumplimiento','Ninguno'])+field('lesson','Lección','','area')+photo,'Cerrar registro')+'</details>':''
- return `<details data-parent="${e(x.id)}" ${focusTrade===x.id?"open":""}><summary>${e((x.deviation||'')+'  '+x.status+'    /    '+fmt(x))}</summary>${b}${sheetTrade(x)}${[x.plan,...x.history].map(y=>`<p>${e(y.at+' · '+y.kind+' · '+(y.note||y.reason||y.why||''))}</p>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img src="'+e(y.photo)+'">':''}${detail(y)}`).join('')}</details>`
+ return `<details data-parent="${e(x.id)}" ${focusTrade===x.id?"open":""}><summary>${e((x.deviation||'')+'  '+x.status+'    /    '+fmt(x))}</summary>${b}${sheetTrade(x)}${reflections(x)}${[x.plan,...x.history.filter(y=>y.kind!=='reflection')].map(y=>`<p>${e(y.at+' · '+y.kind+' · '+(y.note||y.reason||y.why||''))}</p>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img src="'+e(y.photo)+'">':''}${detail(y)}`).join('')}</details>`
  }).join('')
 }
 function curve(a){
@@ -464,7 +467,7 @@ async function pollMT(){
  try{
  let before=feeds.size
  try{await scanMT();if(bridgeError)errors.push(bridgeError)}catch(err){errors.push(err.message)}
- if(before===0&&feeds.size&&view===10&&!busy)draw()
+ if(!diary&&before===0&&feeds.size&&view===10&&!busy)draw()
  for(let f of feeds.values()){
  if(!f.handle)continue
  try{
@@ -475,12 +478,15 @@ async function pollMT(){
  check(d.key===f.data.key,'La identidad del archivo cambió.')
  await labelMT(d)
  f.data=d
- if(f.active)await ingest(f)
+ if(f.active&&await ingest(f)&&diary&&$('jmsg')){
+ if(!root.querySelector('form'))draw()
+ else $('jmsg').innerHTML='Cambios de MT5. Guarda tu nota o '+btn('Actualizar y descartar borrador','refreshDiary')
+ }
  f.modified=file.lastModified
  }catch(err){errors.push(err.message)}
  }
- if(view===10&&$('mtboard'))$('mtboard').innerHTML=boardMT()
- if(view===10&&$('mtlive')&&feeds.has(source)){
+ if(!diary&&view===10&&$('mtboard'))$('mtboard').innerHTML=boardMT()
+ if(!diary&&view===10&&$('mtlive')&&feeds.has(source)){
  $('mtlive').innerHTML=mtLive(feeds.get(source).data)
  if(!$('mtlist').querySelector('details[open]'))$('mtlist').innerHTML=mtRows(feeds.get(source))
  $('mtstate').textContent=errors.join(' · ')||'Lectura local activa · '+now()
@@ -509,6 +515,10 @@ function data(){
  card('Supabase · sincronización manual','<p>Cuenta de Supabase Auth del proyecto, independiente del código IA. Requiere clave pública configurada en Cloud Sync. Combina todas las muestras locales, incluidas capturas, sin sustituir registros. Usa un perfil de navegador personal. Las velas permanecen locales.</p>'+form('sync',field('email','Correo','','email',true)+field('password','Contraseña','','password',true)+field('action','Acción','',['Sincronizar','Crear cuenta']),'Continuar'))
 }
 function draw(){
+ if(diary){
+ root.innerHTML='<div class="jhead"><h2>Diario de operaciones</h2>'+field('scope','Muestra',scope,['Forward','Histórico','Real'])+'</div><p id="jmsg" role="status"></p>'+diaryPage()
+ return
+ }
  let a=trades([0,5,6,7].includes(view)).filter(x=>x.end).sort((a,b)=>a.end.localeCompare(b.end)),g=filtered(a)
  const pages=[()=>overview(g),macro,planner,()=>journal(false),()=>journal(true),()=>overview(g)+Object.keys(keys).map(k=>card(keys[k],breakdown(g,k))).join(''),()=>simulator([...g,...filtered(trades().filter(x=>x.miss))]),()=>audit(g),data,quick,monitor]
  root.innerHTML=`<div class="jhead"><div><small>MACRODESK   /   INVESTIGACIÓN     •     BOGOTÁ</small><h2>${tabs[view]}</h2></div>${field('scope','Muestra',scope,['Forward','Histórico','Real'])}</div><nav>${tabs.map((x,i)=>`<button data-do="tab" data-v="${i}" aria-pressed="${i===view}">${x}</button>`).join('')}</nav><p id="jmsg" role="status"></p>${[0,5,6,7].includes(view)?'<details id="jfilter"><summary>Filtros · '+g.length+' de '+a.length+' cierres</summary>'+filters(a)+'</details>':''}${pages[view]()}`
@@ -550,11 +560,17 @@ async function sync(p){
 }
 async function submit(f){
  let k=f.dataset.form,p=Object.fromEntries(new FormData(f)),parent=f.closest('[data-parent]')?.dataset.parent,x=trades().find(v=>v.id===parent)
+ if(k==='reflection')parent=chosen
  if(parent)p.parent=parent
  if(p.photo?.size){
  check(['image/png','image/jpeg'].includes(p.photo.type)&&p.photo.size<12000000,'Usa JPEG o PNG inferior a 12 MB.')
  let b=await createImageBitmap(p.photo),c=document.createElement('canvas'),scale=Math.min(1,1440/b.width);c.width=b.width*scale;c.height=b.height*scale;c.getContext('2d').drawImage(b,0,0,c.width,c.height);p.photo=c.toDataURL('image/jpeg',.8)
  }else delete p.photo
+ if(k==='reflection'){
+ check(diary&&p.note.trim()&&trades(false).some(t=>t.id===parent&&!t.miss),'Selecciona una ficha y escribe tu reflexión.')
+ await save(wrap('reflection',{...p,parent}))
+ return 'Reflexión guardada en la misma ficha.'
+ }
  if(p.asset){p.asset=symbol(p.asset);check(/^[A-Z0-9._-]{2,30}$/.test(p.asset),'Símbolo inválido')}
  if(k==='limitsMT'){
  check(feeds.has(source),'Elige una cuenta')
@@ -668,12 +684,57 @@ async function act(fn,f){
  catch(err){(f?.querySelector('output')||$('jmsg')).textContent=err.message}
  finally{busy=false}
 }
-async function mount(el){
+let diary=false, chosen=''
+const categories=['Sin clasificar','Estrategia','Fuera del plan','Mantenimiento']
+function reflections(x){
+ return x.history.filter(y=>y.kind==='reflection').map(y=>`<article><strong>${e(y.stage)} · ${e(y.category)}</strong><p>${e(y.at.slice(0,16).replace('T',' '))} UTC · ${e(y.feeling||'Sin emoción indicada')} · Plan: ${e(y.discipline||'Sin evaluar')}</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${e(y.note)}</div>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img alt="Captura del análisis" src="'+e(y.photo)+'">':''}</article>`).reverse().join('')
+}
+function diaryPage(){
+ let rows=trades(false).filter(x=>!x.miss).sort((a,b)=>b.start.localeCompare(a.start))
+ let x=rows.find(t=>t.id===chosen)||rows[0]
+ let intro='<p>Fichas compartidas con Investigación · Hora de Bogotá. Los archivos pendientes de validación siguen en MT5 Bridge. El CSV superior y Métricas corresponden al archivo manual.</p>'
+ if(!x)return intro+card('Sin fichas en esta muestra','<p>Elige otra muestra o revisa Investigación → MT5 Bridge. Para una idea nueva usa Registro rápido.</p>')
+ chosen=x.id
+ let last=x.history.findLast(y=>y.kind==='reflection')
+ return intro+field('diaryId','Operación o plan · '+rows.length,x.id,rows.map(t=>[t.id,fmt(t)+' · '+t.status+' · '+(t.ticket||t.id.slice(0,6))]))+
+ card(x.asset+' · '+x.account+' · '+x.status,tiles([['Entrada',x.entry],['SL inicial',x.sl],['TP inicial',x.tp],['Lotes',x.lots??'—'],['Riesgo inicial',n(x.initialExposure||x.risk)],['Salida',x.exit??'—'],['Neto',n(x.pnl)],['Resultado',x.end?n(x.r)+' R':'—']])+
+ '<p>'+e(x.start+' → '+(x.end||x.status)+' · '+(x.capture||'Plan')+' · '+(x.riskSource||'Verifica el riesgo inicial'))+'</p>')+
+ card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
+ field('category','Clasificación',last?.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
+ '<label style="grid-column:1/-1">Tesis, decisiones y aprendizaje<textarea name="note" required maxlength="15000" rows="5" placeholder="¿Qué vi? ¿Qué hice? ¿Qué repetiría o cambiaría?"></textarea></label>'+
+ photo+'<p>En Windows, haz clic en el texto y pulsa Windows + H para dictar. Revisa la transcripción antes de guardar.</p>','Guardar reflexión')+
+ '<p>Se añade una nota por vez. Mantén abierta esta ficha hasta guardar. Mantenimiento queda fuera de las estadísticas de Investigación.</p>')+reflections(x)
+}
+function connectDiary(){
+ const host=$('journal-pro')
+ if(!host||typeof MutationObserver==='undefined')return
+ function attach(){
+ let panel=host.querySelector('#jp-panel-journal.active')
+ if(!panel||panel.querySelector('#shared-diary'))return
+ let sub=host.querySelector('.jp-topbar .sub')
+ if(sub)sub.textContent=sub.textContent.replace(' trades',' manuales')
+ let archive=document.createElement('details')
+ archive.innerHTML='<summary style="cursor:pointer;padding:18px">Archivo manual · registros anteriores y edición</summary>'
+ archive.append(...panel.childNodes)
+ let area=document.createElement('section')
+ area.id='shared-diary'
+ panel.append(area,archive)
+ mount(area,true)
+ }
+ new MutationObserver(attach).observe(host,{childList:true})
+ attach()
+}
+if(typeof MutationObserver!=='undefined')connectDiary()
+
+async function mount(el,isDiary=false){
+ diary=isDiary
+
  root=el;root.className='jr'
  root.innerHTML='<p id="jmsg">Abriendo registro local…</p>'
  root.onclick=ev=>{let b=ev.target.closest('button[data-do]');if(!b)return
  let {do:k,v}=b.dataset
  act(async()=>{
+ if(k==='refreshDiary')return 'Ficha actualizada'
  if(k==='copyCoach'){
  const {filter,...summary}=report
  await navigator.clipboard.writeText('Revisa este resumen agregado de Journal Pro. Usa solo estos datos. Señala los límites de la muestra, distingue errores de resultados, indica qué falta medir y propone una prueba en simulación. Si hay filtros, es una submuestra. '+JSON.stringify({...summary,filtered:Object.values(filter).some(Boolean)}))
@@ -701,6 +762,8 @@ async function mount(el){
  if(k==='run'){await save(wrap('run',{cost,results,filter}));return 'Ensayo archivado en Auditoría'}
  })}
  root.onchange=ev=>{let b=ev.target
+ if(diary&&busy)return
+ if(b.name==='diaryId'){chosen=b.value;draw();return}
  if(b.name==='scope'){scope=b.value;launchPair='';selected=version='';filter={};draw()}
  if(b.closest('#jfilter')){filter[b.name]=b.value;draw();$('jfilter').open=true}
  if(b.name==='code'){let d=sheet(b.value),f=b.form.elements;f.thesis.value=getNote(b.value);f.news.value=d.catalyst||'';f.invalid.value=d.fragility||''}
