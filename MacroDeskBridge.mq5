@@ -1,7 +1,7 @@
 #property strict
-#property version "1.00"
+#property version "1.10"
 #property description "MacroDesk - observador local. Sin ordenes, red ni DLL."
-input int DaysHistory=90;
+input int DaysHistory=0;
 input int PollSeconds=10;
 long lastLogin=0;
 string lastServer="";
@@ -13,7 +13,7 @@ string key(string v){
 }
 void OnTradeTransaction(const MqlTradeTransaction &tx,const MqlTradeRequest &req,const MqlTradeResult &res){dirty=true;}
 int OnInit(){
- if(DaysHistory<1 || DaysHistory>3650 || PollSeconds<3)return INIT_PARAMETERS_INCORRECT;
+ if(DaysHistory<0 || DaysHistory>3650 || PollSeconds<3)return INIT_PARAMETERS_INCORRECT;
  if(!EventSetTimer(2))return INIT_FAILED;
  Print("MacroDesk: ",TerminalInfoString(TERMINAL_COMMONDATA_PATH),"\\Files\\MacroDesk");
  return INIT_SUCCEEDED;
@@ -40,7 +40,7 @@ void OnTimer(){
  int offset=(int)MathRound((double)(now-TimeGMT())/900.0)*15;
  FileWrite(f,"MD1",key(server),login,AccountInfoString(ACCOUNT_CURRENCY),AccountInfoDouble(ACCOUNT_BALANCE),AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_MARGIN_FREE),(long)TimeGMT(),offset,AccountInfoInteger(ACCOUNT_TRADE_MODE));
  int count=0;
- if(!HistorySelect(now-(long)DaysHistory*86400,now+60)){FileClose(f);return;}
+ if(!HistorySelect(DaysHistory==0 ? (datetime)0 : (datetime)(now-(long)DaysHistory*86400),now+60)){FileClose(f);return;}
  for(int i=0;i<HistoryDealsTotal();i++){
   ulong t=HistoryDealGetTicket(i);
   if(t==0){FileClose(f);return;}

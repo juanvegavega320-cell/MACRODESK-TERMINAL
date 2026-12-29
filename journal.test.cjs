@@ -12,7 +12,7 @@ assert.equal(replay({...p,sl:110,tp:80,side:'sell'},[{o:100,b:79,h:100,c:82}]),2
 assert.equal(stats([1,-1,-1,3]).dd,2)
 let store={prices:[],events:[]}
 Object.assign(global,{document:{getElementById:()=>null},indexedDB:{open:()=>({})},escapeHtml:String,bogotaDate:()=>'2026-10-01',bogotaTime:()=>'08:00',deskWeek:()=>'2026-09-28',offsetDay:()=>'2026-10-05',weekID:'2026-09-28',getAccounts:()=>[],getTrades:()=>[],universe:['USD'],sheet:()=>({}),getNote:()=>'',FormData:class{constructor(f){return Object.entries(f.body)}},store})
-const lab=Function(src.replace(/async function io.*\n/,'async function io(k,a){if(a)store[k].push(...a);return store[k]}\n').replace(/return {mount,fromPair.*/,'return {monitor,ingest,quick,submit,trades,risk,show(i){root={};view=i;draw();return root.innerHTML}}')+';return JPResearch')()
+const lab=Function(src.replace(/async function io.*\n/,'async function io(k,a){if(a)store[k].push(...a);return store[k]}\n').replace(/return {mount,fromPair.*/,'return {accountMetrics,monitor,ingest,quick,submit,trades,risk,show(i){root={};view=i;draw();return root.innerHTML}}')+';return JPResearch')()
 async function go(kind,body,id){return lab.submit({dataset:{form:kind},body,closest:()=>id?{dataset:{parent:id}}:null})}
 ;(async()=>{
 for(let j=0;j<9;j++)assert(lab.show(j).length>400)
@@ -71,6 +71,21 @@ assert.equal(await lab.ingest(f),1)
 assert.equal(await lab.ingest(f),0)
 assert.equal(lab.trades().find(x=>x.account==='demo-x').pnl,96)
 assert(lab.monitor().includes('Elegir archivos MT5'))
+let clock=Date.parse('2026-12-28T20:00:00-05:00')
+let mt={...f.data,stamp:clock,server:'WSFmarkets-Server',balance:4795.47,equity:4790,items:[{first:{time:'2026-12-28T16:12',kind:0},last:{time:'2026-12-28T16:13'}}]}
+let rules={program:'Test',phase:'Evaluation',source:'test',measure:'Menor de ambas',mode:'Estático',initial:5000,max:8,daily:4700,reset:'2026-12-29T00:00'}
+let v=lab.accountMetrics(mt,rules,clock)
+assert.equal(v.total,190);assert.equal(v.daily,90);assert.equal(v.remaining,30)
+assert.equal(v.deadline,'2027-01-27')
+assert.equal(lab.accountMetrics(mt,{},clock).total,null)
+assert.equal(lab.accountMetrics(mt,rules,clock+61000).total,null)
+assert.equal(lab.accountMetrics(mt,{...rules,reset:'2026-12-28T20:00'},clock).daily,null)
+assert.equal(lab.accountMetrics(mt,{...rules,mode:'Umbral del portal',floor:4800,expiry:'2026-12-28T20:10'},clock).total,-10)
+assert.equal(lab.accountMetrics({...mt,server:'Pepperstone'}, {},clock).deadline,'')
+assert.equal(lab.accountMetrics({...mt,items:[]},{},clock).remaining,null)
+assert.equal(lab.accountMetrics(mt,{...rules,deadline:'2026-12-31'},clock).remaining,3)
+console.log('OK · umbral estático, móvil, saldo desactualizado, reinicio y alertas')
+
 console.log('OK MT5 · identidad, parcial, niveles, cierre, costos, idempotencia')
 
 console.log('OK: registro rápido, ampliación, M5, MT5, duplicados, cierre y vistas')
