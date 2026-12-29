@@ -12,7 +12,7 @@ assert.equal(replay({...p,sl:110,tp:80,side:'sell'},[{o:100,b:79,h:100,c:82}]),2
 assert.equal(stats([1,-1,-1,3]).dd,2)
 let store={prices:[],events:[]}
 Object.assign(global,{document:{getElementById:()=>null},indexedDB:{open:()=>({})},escapeHtml:String,bogotaDate:()=>'2026-10-01',bogotaTime:()=>'08:00',deskWeek:()=>'2026-09-28',offsetDay:()=>'2026-10-05',weekID:'2026-09-28',getAccounts:()=>[],getTrades:()=>[],universe:['USD'],sheet:()=>({}),getNote:()=>'',FormData:class{constructor(f){return Object.entries(f.body)}},store})
-const lab=Function(src.replace(/async function io.*\n/,'async function io(k,a){if(a)store[k].push(...a);return store[k]}\n').replace(/return {mount,fromPair.*/,'return {quick,submit,trades,risk,show(i){root={};view=i;draw();return root.innerHTML}}')+';return JPResearch')()
+const lab=Function(src.replace(/async function io.*\n/,'async function io(k,a){if(a)store[k].push(...a);return store[k]}\n').replace(/return {mount,fromPair.*/,'return {monitor,ingest,quick,submit,trades,risk,show(i){root={};view=i;draw();return root.innerHTML}}')+';return JPResearch')()
 async function go(kind,body,id){return lab.submit({dataset:{form:kind},body,closest:()=>id?{dataset:{parent:id}}:null})}
 ;(async()=>{
 for(let j=0;j<9;j++)assert(lab.show(j).length>400)
@@ -52,5 +52,26 @@ assert.equal(z.side,'sell')
 await go('fastclose',{end:p.until,exit:110,pnl:'-25'},z.id)
 assert.equal(lab.trades().at(-1).r,-1)
 for(let j=0;j<9;j++)assert(lab.show(j).length>400)
+const decode=require('./bridge-core.js')
+const head='MD1\tTest\t888\tUSD\t5000\t5000\t5000\t1800000000\t120\t0\n'
+const D='D\t112233445566778899\t201\t1790866800000\tEURUSDc\t0\t0\t1\t1.11\t1.10\t1.13\t0\t-2\t0\t0\tENTRY\n'
+const P='P\t201\tEURUSDc\t1\t1.11\t1.10\t1.13\t0\t100\t1.11\n'
+let f={account:'demo-x',scope:'Forward',data:decode(head+D+P+'END\t2')}
+assert.equal(f.data.items[0].first.ticket,'112233445566778899')
+assert.throws(()=>decode(head+D))
+assert.equal(await lab.ingest(f),2)
+assert.equal(await lab.ingest(f),0)
+f.data=decode(head+D+P.replace('1.10','1.11')+'END\t2')
+assert.equal(await lab.ingest(f),1)
+const part='D\t3\t201\t1790867100000\tEURUSDc\t1\t1\t0.5\t1.12\t1.10\t1.13\t50\t-1\t0\t0\tEXIT\n'
+f.data=decode(head+D+part+P.replace('USDc\t1\t','USDc\t0.5\t').replace('1.10','1.11')+'END\t3')
+assert.equal(await lab.ingest(f),1)
+f.data=decode(head+D+part+part.replace('D\t3','D\t4').replace('7100000','7400000')+'END\t3')
+assert.equal(await lab.ingest(f),1)
+assert.equal(await lab.ingest(f),0)
+assert.equal(lab.trades().find(x=>x.account==='demo-x').pnl,96)
+assert(lab.monitor().includes('Elegir archivos MT5'))
+console.log('OK MT5 · identidad, parcial, niveles, cierre, costos, idempotencia')
+
 console.log('OK: registro rápido, ampliación, M5, MT5, duplicados, cierre y vistas')
 })()
