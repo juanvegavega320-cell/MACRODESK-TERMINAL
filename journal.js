@@ -308,15 +308,36 @@ function mtLive(d){
  return tiles([['Balance',n(d.balance)],['Equidad',n(d.equity)],['Margen libre',n(d.free)],['Posiciones',d.positions.length],['Última lectura MT5',new Date(d.stamp).toLocaleString('es-CO',{timeZone:'America/Bogota'})],['Estado',Math.abs(Date.now()-d.stamp)>60000?'Dato anterior':'Reciente']])+table('Par|Lotes|Entrada|Último|SL|TP|Flotante',d.positions.map(p=>[p.asset,p.lots,p.entry,p.current,p.sl||'—',p.tp||'—',n(p.floating)]))
 }
 function makeMtKey(feed,i){return feed.data.key+'#'+i.id}
+// Confirmed historical labels. No size-based inference for future trades.
+const confirmedMT=new Set(['0443f7e87ec7827b1e968643de9ccafb91424954b158d4248d3cc95e5f12e21b', '7f511ab244b8946bebd31434c29a7d0bed2b2f608ccec52331d50f96302f1c17', '9fe252d8b129c46a6ae3d040cb27559cfab4ff2e8d672f98916207a0b7f65b70', '047e8f79a05abcc7f37c08ce4f82050cd36bbcc89e2d9f94d53f2881d708d210'])
+async function labelMT(d){
+ const matches=new Map()
+ for(const i of d.items){
+ if(i.pos||i.first.lots!==0.01)continue
+ const signature=[d.key.toLowerCase(),i.first.asset.toLowerCase(),i.first.time.slice(0,10),n(i.pnl)].join('|')
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(signature))),x=>x.toString(16).padStart(2,'0')).join('')
+ if(confirmedMT.has(hash))matches.set(hash,matches.has(hash)?null:i)
+ }
+ for(const i of matches.values())if(i)i.confirmedMaintenance=true
+ return d
+}
+function mtPurpose(f,i){
+ const key=makeMtKey(f,i)
+ return records.findLast(x=>x.kind==='mtPurpose'&&x.mtKey===key)?.purpose||(i.confirmedMaintenance?'Mantenimiento':'')
+}
+function maintenanceSummary(f){
+ const a=f.data.items.filter(x=>mtPurpose(f,x)==='Mantenimiento')
+ return a.length?'<p>Mantenimiento · '+a.length+' posiciones · Neto '+n(sum(a.map(x=>x.pnl)))+' '+e(f.data.currency)+' · Excluidas de la estrategia. El saldo del bróker conserva sus costos.</p>':''
+}
 function mtRows(feed){
- return feed.data.items.slice(0,100).map(i=>{
- let k=makeMtKey(feed,i),p=records.find(x=>x.kind==='plan'&&x.mtKey===k)
- return '<details><summary>'+e(i.first.asset+' · '+i.first.time+' · '+(i.pos?'Abierta':'Cerrada')+' · '+n(i.pnl)+' · '+(!i.valid?'Revisión':p?'Vinculada':i.risk?'Riesgo estimable':'Pendiente'))+'</summary>'+table('Bogotá|Ticket|Lado|Vol.|Precio|SL|TP|Bruto|Comisión|Swap|Cargo|Causa',i.deals.map(v=>[v.time,v.ticket,v.side,v.lots,v.price,v.sl,v.tp,v.profit,v.commission,v.swap,v.fee,v.cause]))+
- (!p&&i.valid&&feed.active?form('manualMT',`<input type="hidden" name="position" value="${e(i.id)}">`+num('risk','Riesgo inicial en dinero',i.risk||'')+num('sl','Stop inicial',i.first.sl||'')+num('tp','Objetivo inicial',i.first.tp||''),'Confirmar e incorporar'):'')+'</details>'
- }).join('')||'<p>Sin ejecuciones en el periodo.</p>'
+ return maintenanceSummary(feed)+(feed.data.items.slice(0,100).map(i=>{
+ let purpose=mtPurpose(feed,i),excluded=purpose==='Mantenimiento',k=makeMtKey(feed,i),p=records.find(x=>x.kind==='plan'&&x.mtKey===k)
+ return '<details><summary>'+e(i.first.asset+' · '+i.first.time+' · '+(i.pos?'Abierta':'Cerrada')+' · '+n(i.pnl)+' · '+(excluded?'Mantenimiento':!i.valid?'Revisión':p?'Vinculada':i.risk?'Riesgo estimable':'Pendiente'))+'</summary>'+table('Bogotá|Ticket|Lado|Vol.|Precio|SL|TP|Bruto|Comisión|Swap|Cargo|Causa',i.deals.map(v=>[v.time,v.ticket,v.side,v.lots,v.price,v.sl,v.tp,v.profit,v.commission,v.swap,v.fee,v.cause]))+
+ (!i.pos&&!p?btn(excluded?'Quitar mantenimiento':'Marcar mantenimiento','purposeMT',i.id):'')+(!excluded&&!p&&i.valid&&feed.active?form('manualMT',`<input type="hidden" name="position" value="${e(i.id)}">`+num('risk','Riesgo inicial en dinero',i.risk||'')+num('sl','Stop inicial',i.first.sl||'')+num('tp','Objetivo inicial',i.first.tp||''),'Confirmar e incorporar'):'')+'</details>'
+ }).join('')||'<p>Sin ejecuciones en el periodo.</p>')
 }
 function mtBuild(f,i,manual){
- if(!i.valid)return []
+ if(!i.valid||mtPurpose(f,i)==='Mantenimiento')return []
  const a=i.first,mtKey=makeMtKey(f,i),out=[],scopeMT=f.scope
  let plan=records.find(x=>x.mtKey===mtKey&&x.kind==='plan')
  function event(kind,v){let y={...wrap(kind,v),scope:scopeMT,mtKey};out.push(y);return y}
@@ -361,6 +382,7 @@ async function pollMT(){
  let d=decodeDeskMT5(await file.text(),f.offset)
  if(!watching||busy)break
  check(d.key===f.data.key,'La identidad del archivo cambió.')
+ await labelMT(d)
  f.data=d
  if(f.active)await ingest(f)
  f.modified=file.lastModified
@@ -381,6 +403,7 @@ async function pickMT(){
  let file=await handle.getFile()
  check(/^MD_.*\.tsv$/i.test(file.name),'Elige el archivo MD_*.tsv del observador.')
  let raw=await file.text(),data=decodeDeskMT5(raw)
+ await labelMT(data)
  source=data.key
  feeds.set(source,{handle,data,active:false,account:'Sin vincular'})
  }
@@ -451,6 +474,7 @@ async function submit(f){
  check(!records.some(x=>x.kind==='plan'&&x.mtKey&&x.account===p.account&&!x.mtKey.startsWith(source+'#')),'Ese nombre ya figura vinculado a otra cuenta MT5.')
  const data=decodeDeskMT5(await (await feed.handle.getFile()).text(),+p.offset)
  check(data.key===source,'Cambió el archivo seleccionado.')
+ await labelMT(data)
  Object.assign(feed,{account:p.account,scope:p.dest,offset:+p.offset,data})
  let count=await ingest(feed)
  feed.active=true;scope=p.dest;filter={}
@@ -556,6 +580,13 @@ async function mount(el){
  const {filter,...summary}=report
  await navigator.clipboard.writeText('Revisa este resumen agregado de Journal Pro. Usa solo estos datos. Señala los límites de la muestra, distingue errores de resultados, indica qué falta medir y propone una prueba en simulación. Si hay filtros, es una submuestra. '+JSON.stringify({...summary,filtered:Object.values(filter).some(Boolean)}))
  return 'Resumen copiado. Pégalo en ChatGPT.'
+ }
+ if(k==='purposeMT'){
+ const f=feeds.get(source),i=f?.data.items.find(x=>x.id===v)
+ check(i&&!i.pos,'Revisa la posición cerrada.')
+ const purpose=mtPurpose(f,i)==='Mantenimiento'?'Pendiente':'Mantenimiento'
+ await save(wrap('mtPurpose',{mtKey:makeMtKey(f,i),purpose,pnl:i.pnl,currency:f.data.currency,asset:i.first.asset,start:i.first.time}))
+ return 'Clasificación · '+purpose
  }
  if(k==='pickMT'){await pickMT();return 'Comprueba la identidad de la cuenta antes de activar la incorporación.'}
  if(k==='stopMT'){watching=false;feeds.clear();source='';clearInterval(intervalMT);intervalMT=null;return 'Lectura detenida'}
