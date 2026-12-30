@@ -413,14 +413,31 @@ function summaryFor(g){
  const remaining=total&&+ref.equity>0?cash(ref.equity-total):null
  return {c,total,net,cost,ref,diff,remaining}
 }
-function reconciliation(gs){
- const gaps=gs.map(g=>[g,summaryFor(g)]).filter(([,s])=>s.diff!=null&&s.diff!==0)
+function migrationKey(g,s){
+ return 'md.migration.'+JSON.stringify([g.key,g.currency,s.ref.asof,s.ref.balance,s.diff])
+}
+function reconciliation(gs,edit=false){
+ const tools=gs.map((g,i)=>{
+ const s=summaryFor(g)
+ if(!s.diff)return ''
+ const saved=localStorage.getItem(migrationKey(g,s))==='yes'
+ return '<p>'+e(g.account+' · '+n(s.diff)+' '+g.currency+' · '+s.ref.asof)+(saved?' · Migración identificada por el titular. La diferencia contable conserva su signo y queda fuera del rendimiento.':'')+'</p>'+
+ (edit?form('migration','<input type="hidden" name="idx" value="'+i+'"><input type="hidden" name="cut" value="'+e(migrationKey(g,s))+'">',saved?'Quitar marca de migración':'Identificar diferencia como migración'):'')
+ }).join('')
+ const audit=card('Riesgo inicial · historial MT5',table('Cuenta|Sin R¹|SL y TP en apertura|Faltan niveles|Revisar ejecución',gs.map(g=>{
+ const rows=g.rows.filter(t=>t.category!=='Mantenimiento'&&!Number.isFinite(t.r))
+ const valid=rows.filter(t=>t.valid)
+ const levels=valid.filter(t=>t.deals[0]?.sl>0&&t.deals[0]?.tp>0)
+ return [g.account,rows.length,levels.length,valid.length-levels.length,rows.length-valid.length]
+ }))+'<p>¹ Excluye mantenimiento. Los niveles por sí solos no acreditan el riesgo monetario. En Journal, abre la ficha y documenta el importe y su fuente.</p>')
+
+ const gaps=gs.map(g=>[g,summaryFor(g)]).filter(([g,s])=>s.diff!=null&&s.diff!==0&&localStorage.getItem(migrationKey(g,s))!=="yes")
  const warning=gaps.map(([g,s])=>'<p style="color:#ffbe85">'+e(g.account+' · '+n(s.diff)+' '+g.currency+' por conciliar al '+s.ref.asof+'. Primera ejecución disponible '+g.rows.map(t=>t.start).sort()[0].slice(0,10)+'. Verifica el saldo de apertura y el extracto anterior del bróker. Se conserva la diferencia fuera del rendimiento.')+'</p>').join('')
 
- return card('Conciliación MT5 · incluye mantenimiento',warning+table('Cuenta|Posiciones|Ejecuciones|Neto|De mantenimiento|Corte portal¹|Balance|Diferencia',gs.map(g=>{
+ return card('Conciliación MT5 · incluye mantenimiento',tools+warning+table('Cuenta|Posiciones|Ejecuciones|Neto|De mantenimiento|Corte portal¹|Balance|Diferencia',gs.map(g=>{
  let s=summaryFor(g)
  return [g.account,g.rows.length,sum(g.rows.map(r=>r.deals.length)),n(s.net),n(s.cost),s.ref.asof||'—',n(s.ref.balance),n(s.diff)]
- }))+'<p>¹ Diferencia = saldo del portal − capital inicial − neto de cierres hasta la fecha indicada. Las operaciones abiertas, ajustes y cambios de fase pueden generar diferencias. Si hay cierres posteriores a la consulta en ese mismo día, actualiza el corte. No se crean operaciones para cuadrar saldos.</p>')
+ }))+'<p>¹ Diferencia = saldo del portal − capital inicial − neto de cierres hasta la fecha indicada. Las operaciones abiertas, ajustes y cambios de fase pueden generar diferencias. Si hay cierres posteriores a la consulta en ese mismo día, actualiza el corte. No se crean operaciones para cuadrar saldos. La marca de migración se guarda en este navegador para el corte y la diferencia actuales.</p>')+audit
 }
 async function control(el){
  await read();topCounts()
@@ -431,17 +448,24 @@ async function control(el){
   return [g.account,c.program||'Verificar',c.phase,c.max?c.max+' %':'—',c.pctDaily?c.pctDaily+' %':'—',n(total),n(ref.equity),n(remaining),ref.asof||'—']
  })
  el.innerHTML=card('Control de evaluaciones · USD',table('Cuenta|Programa|Fase|Total|Diario|Umbral total|Equidad al corte|Distancia total al corte|Corte',report)+
- '<p>Datos de referencia del portal. Para supervisión actual usa Investigación → MT5 Bridge. Los umbrales diarios vencen al reinicio. WSF Rapid One Phase exige cuatro días mínimos, objetivo del 10 % y 30 días de inactividad como límite. La referencia de WSF puede ser el umbral efectivo si el portal invalida el diario.</p>')+rapidGuide()+reconciliation(gs)+
+ '<p>Datos de referencia del portal. Para supervisión actual usa Investigación → MT5 Bridge. Los umbrales diarios vencen al reinicio. WSF Rapid One Phase exige cuatro días mínimos, objetivo del 10 % y 30 días de inactividad como límite. La referencia de WSF puede ser el umbral efectivo si el portal invalida el diario.</p>')+rapidGuide()+reconciliation(gs,true)+
  '<details><summary>Actualizar cortes de los portales · solo en este navegador</summary><p>Una fila por cuenta. Copia el orden indicado. Separa los campos con | y utiliza punto decimal. El reinicio se indica en hora de Bogotá. El saldo y la equidad se conservan como referencia, nunca como lectura en vivo.</p>'+
  '<p>Cuenta | Fecha AAAA-MM-DD | Balance | Equidad | Mínimo diario o efectivo | Reinicio AAAA-MM-DDTHH:mm</p>'+
  form('cuts',field('portalRows','Referencias verificadas',gs.map(g=>{let r=portalData(g.key);return [g.account,r.asof,r.balance,r.equity,r.daily,r.reset].join('|')}).join('\n'),'area').replace('<textarea','<textarea rows="8" style="font:13px monospace"'),'Guardar cortes locales')+'</details><p role="status" id="cut-result"></p>'
  el.onsubmit=async ev=>{
   ev.preventDefault()
   try{
+   if(ev.target.dataset.form==='migration'){
+    const g=gs[ev.target.elements.idx.value],key=migrationKey(g,summaryFor(g))
+    check(key===ev.target.elements.cut.value,'Actualiza el corte antes de continuar.')
+    if(localStorage.getItem(key)==='yes')localStorage.removeItem(key)
+    else localStorage.setItem(key,'yes')
+    await control(el);return
+   }
    const values=parseCuts(gs,ev.target.elements.portalRows.value)
    for(const [key,r] of values)localStorage.setItem('md.portal.1.'+key,JSON.stringify(r))
    await control(el);el.querySelector('#cut-result').textContent='Cortes guardados · '+values.size
-  }catch(err){el.querySelector('output').textContent=err.message}
+  }catch(err){ev.target.querySelector('output').textContent=err.message}
  }
 }
 function parseCuts(gs,text){
