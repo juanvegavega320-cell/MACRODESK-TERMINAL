@@ -75,11 +75,13 @@ async function save(...a){await io('events',a);await read()}
 const local=()=>records.filter(x=>x.scope===scope)
 function trades(enrich=true){
  let list=local().filter(x=>x.kind==='plan').map(p=>{
- let history=records.filter(x=>x.parent===p.id||(p.mtKey&&x.archiveKey===p.mtKey&&x.kind==='reflection')),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
+ let history=records.filter(x=>x.parent===p.id||(p.mtKey&&x.archiveKey===p.mtKey&&['reflection','extra'].includes(x.kind))),last=k=>history.findLast(x=>x.kind===k),c=last('close'),o=last('open'),m=last('miss')
  let x={...p,...o,...c,id:p.id,history,plan:p,status:c?'Cerrada':m?'Omitida':o?'Abierta':'Pendiente',miss:m}
  for(let y of history.filter(y=>y.kind==='extra'))for(let k of [...Object.keys(definitions),...signals.map(v=>'signal_'+v)])if(!x[k]&&y[k])x[k]=y[k]
  let reflection=last('reflection')
- x.category=reflection?.category||'Sin clasificar'
+ const tag=p.mtKey&&records.findLast(y=>y.kind==='mtPurpose'&&y.mtKey===p.mtKey)
+ x.category=tag&&(!reflection||tag.at>reflection.at)?(tag.purpose==='Pendiente'?'Sin clasificar':tag.purpose):reflection?.category||p.category||'Sin clasificar'
+ x.feeling=reflection?.feeling||''
  if(reflection?.discipline&&!x.rules)x.rules=reflection.discipline
  if(c){x.r=c.pnl/(o?.initialExposure||p.risk);x.month=c.end.slice(0,7);x.hour=x.start.slice(11,13);x.day=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'][new Date(x.start+'Z').getUTCDay()];x.duration=(Date.parse(c.end+'Z')-Date.parse(x.start+'Z'))/60000}
  return x})
@@ -112,7 +114,7 @@ const definitions=Object.assign({},...Object.values(choices))
 const signals=['BOS','CHoCH','SMT','FVG','OB','Absorción','Barrido','Desplazamiento','Retroceso']
 for(let [k,[label]] of Object.entries(definitions))keys[k]=label
 for(let k of signals)keys['signal_'+k]='Confirmación · '+k
-Object.assign(keys,{prior:'Resultado anterior',sessionNY:'Franja NY',tpAfter:'TP posterior',oneBucket:'Tiempo a 1R',capture:'Origen del registro',alignA:'Base vs operación',alignB:'Cotizada vs operación'})
+Object.assign(keys,{feeling:'Emoción anotada',prior:'Resultado anterior',sessionNY:'Franja NY',tpAfter:'TP posterior',oneBucket:'Tiempo a 1R',capture:'Origen del registro',alignA:'Base vs operación',alignB:'Cotizada vs operación'})
 function sections(x={},edit=false){
  return Object.entries(choices).map(([label,defs])=>{
  let body=Object.entries(defs).filter(([k])=>!edit||!x[k]).map(([k,[title,...opts]])=>field(k,title,x[k]??'',opts[0]==='#'?'number':opts[0]==='date'?'date':opts.length?['',...opts]:'text')).join('')
@@ -201,7 +203,7 @@ function populate(f,reset=false){
  $('jcalc').textContent=(valid({...p,risk:1})?(p.side==='buy'?'Compra':'Venta')+' · '+n(Math.abs((p.tp-p.entry)/(p.entry-p.sl)))+'R':'Indica niveles válidos')+'   /   '+(info.join(' · ')||'Sin contexto vinculado')+'   /   '+(base&&p.risk?'Límite estimado '+n(risk(p).cap)+'%':'Faltan saldos para revisar límites')
 }
 function exportRows(){
- let a=trades().map(x=>({...x,...autoData(x),discardReason:x.miss?.reason,planAt:x.plan.at,plannedEntry:x.plan.entry,plannedTime:x.plan.start,events:JSON.stringify(x.history.filter(y=>y.kind==='event').map(({photo,...r})=>r)),context:JSON.stringify(x.snapshot)}))
+ let a=trades().map(x=>({...x,...autoData(x),discardReason:x.miss?.reason,planAt:x.plan.at,plannedEntry:x.plan.entry,plannedTime:x.plan.start,events:JSON.stringify(x.history.filter(y=>y.kind==='event').map(({photo,...r})=>r)),context:JSON.stringify(x.snapshot)})).concat(pendingRows()).map(x=>({...x,notes:JSON.stringify(x.history.filter(y=>y.kind==='reflection').map(({photo,...r})=>r)),deals:JSON.stringify(x.deals||[])}))
  let cols=[...new Set(a.flatMap(x=>Object.keys(x)))].filter(k=>!['photo','snapshot','plan','history','miss'].includes(k))
  const cell=v=>{let t=String(v??'');if(/^\s*[=+@\x2d]/.test(t)&&!isFinite(+t))t="'"+t;return '"'+t.replaceAll('"','""')+'"'}
  download('Journal-'+scope+'.csv','\uFEFF'+[cols,...a.map(x=>cols.map(k=>x[k]))].map(row=>row.map(cell).join(',')).join('\r\n'))
@@ -247,6 +249,7 @@ function excursions(x){
 }
 function journal(missed){
  let a=trades().filter(x=>!!x.miss===missed).reverse()
+ if(!a.length&&!missed&&pendingRows().length)return btn('＋ Registro rápido','tab',9)
  return btn('＋ Registro rápido','tab',9)+card(missed?'Oportunidades descartadas':'Registro de ejecución',`<p>Las excursiones son aproximaciones con extremos de velas M5 completas, incluidos los minutos de entrada y salida. R usa la distancia al stop para excursiones y el riesgo de apertura para cierres. ADR automático con 10 jornadas completas de Bogotá. Los detalles posteriores se guardan por separado.</p>`+table('Par|Inicio|Estado|Riesgo|P&L neto|R|MFE|MAE|Min',a.map(x=>[x.asset,x.start,x.status,n(x.risk),n(x.pnl),n(x.r),...x.end?excursions(x):[],x.duration])))+
  a.map(x=>{
  let b=x.status==='Pendiente'?form('open',dt('start','Ejecución')+num('entry','Precio real',x.entry)+(x.pipValue?num('lots','Lotes · verifica valor pip del plan'):num('risk','Riesgo ejecutado en dinero',x.risk)+num('lots','Lotes','',false))+photo,'Registrar apertura')+form('miss',field('reason','Motivo del descarte','','text',true),'Descartar'):
@@ -261,9 +264,9 @@ function curve(a){
 }
 function overview(a){
  let s=stats(a.map(x=>x.r)),all=trades()
- return '<div class="shortcut">'+btn('＋ Registro rápido','tab',9)+btn('Exportar fichas CSV','flat')+'</div>'+tiles([['Cierres',a.length],['Expectativa · R',n(s.mean)],['Acierto %',n(s.rate)],['Resultado · R',n(s.p)],['Caída máxima · R',n(s.dd)],['Factor de beneficio · R',n(s.pf)]])+
- card('Evolución acumulada · R por cierre',a.length?curve(a):'<p>Crea una tesis y vincula tu primer plan, o importa cierres desde Datos. El histórico anterior sigue en Journal.</p>'+btn('Nueva tesis','tab',1)+btn('Importar','tab',8))+
- tiles([['Ganancia media',n(s.win)],['Pérdida media',n(s.fail)],['Payoff',n(s.pay)],['Racha negativa',s.loss],['Recuperación',s.dd?n(s.p/s.dd):'—'],['Abiertas',all.filter(x=>x.status==='Abierta').length],['Omitidas',all.filter(x=>x.miss).length]])+
+ return '<div class="shortcut">'+btn('＋ Registro rápido','tab',9)+btn('Exportar fichas CSV','flat')+'</div>'+tiles([['Cierres con riesgo',a.length],['Expectativa · R',n(s.mean)],['Acierto %',n(s.rate)],['Resultado · R',a.length?n(s.p):'—'],['Caída máxima · R',a.length?n(s.dd):'—'],['Factor de beneficio · R',n(s.pf)]])+
+ card('Evolución acumulada · R por cierre',a.length?curve(a):'<p>Sin cierres con riesgo inicial para estos filtros. Abre la ficha en Journal para documentarlo si tienes evidencia.</p>'+btn('Nueva tesis','tab',1)+btn('Importar','tab',8))+
+ tiles([['Ganancia media',n(s.win)],['Pérdida media',n(s.fail)],['Payoff',n(s.pay)],['Racha negativa',a.length?s.loss:'—'],['Recuperación',s.dd?n(s.p/s.dd):'—'],['Abiertas',all.filter(x=>x.status==='Abierta').length],['Omitidas',all.filter(x=>x.miss).length]])+
  card('Por cuenta · moneda propia',table('Cuenta|Cierres|Neto|R',group(a,'account').map(([k,g])=>[k,g.length,n(sum(g.map(x=>+x.pnl))),n(sum(g.map(x=>x.r)))])))
 }
 const breakdown=(a,k)=>table(keys[k]+'|N|Acierto %|Media R|Total R|DD R|PF',group(a,k).map(([l,g])=>{let s=stats(g.map(x=>x.r));return [l,g.length,n(s.rate),n(s.mean),n(s.p),n(s.dd),n(s.pf)]}))
@@ -289,7 +292,7 @@ function simulator(a){
 let period='Semana',cut=bogotaDate(),report
 function audit(a){
  let start=period==='Semana'?deskWeek(cut):cut.slice(0,7)+'-01',g=a.filter(x=>x.end>=start&&x.end.slice(0,10)<=cut),s=stats(g.map(x=>x.r)),rated=g.filter(x=>['Sí','No'].includes(x.rules))
- report={period,start,cut,scope,filter,total:g.length,netR:n(s.p),meanR:n(s.mean),drawdown:n(s.dd),rated:rated.length,compliance:rated.length?n(100*rated.filter(x=>x.rules==='Sí').length/rated.length):null,errors:group(g,'error').map(([k,b])=>[k,b.length]),models:group(g,'model').map(([k,b])=>[k,b.length,n(avg(b.map(x=>x.r)))])}
+ report={period,start,cut,scope,filter,total:g.length,netR:g.length?n(s.p):'—',meanR:n(s.mean),drawdown:g.length?n(s.dd):'—',rated:rated.length,compliance:rated.length?n(100*rated.filter(x=>x.rules==='Sí').length/rated.length):null,errors:group(g,'error').map(([k,b])=>[k,b.length]),models:group(g,'model').map(([k,b])=>[k,b.length,n(avg(b.map(x=>x.r)))])}
  return card('Revisión de disciplina',form('period',field('period','Periodo',period,['Semana','Mes'])+field('cut','Hasta',cut,'date',true),'Revisar')+tiles([['Desde',start],['Operaciones',g.length],['R netas',report.netR],['Disciplina %',report.compliance??'—'],['Evaluadas',rated.length]])+breakdown(g,'error')+breakdown(g,'model')+'<p>Revisa una variable por vez. Las muestras pequeñas y los cruces de filtros son exploratorios.</p>'+form('review',field('note','Aprendizajes y próxima prueba','','area',true),'Archivar revisión'))+
  card('Revisar con ChatGPT','<p>Copia el resumen agregado y pégalo en tu conversación. No se envía automáticamente. Se omiten nombres de cuentas, tickets y filtros de texto.</p>'+btn('Copiar para ChatGPT','copyCoach'))+card('Segunda lectura · IA','<p>Envía únicamente el siguiente resumen a la función privada de MacroDesk y a OpenAI. Requiere el código de acceso del servidor.</p>'+detail(report)+form('ai',field('token','Código de IA','','password',true),'Solicitar auditoría')+'<pre id="janswer"></pre>')+local().filter(x=>['review','run'].includes(x.kind)).reverse().map(x=>card(x.at,detail(x))).join('')
 }
@@ -305,12 +308,17 @@ function archiveEvents(f){
  const result=[]
  for(const i of f.data.items){
   const mtKey=makeMtKey(f,i)
-  if(i.pos||known.has(mtKey)||records.some(t=>t.kind==='plan'&&t.account===f.account&&(t.ticket===i.id||t.ticket===i.first.ticket||(!t.ticket&&t.asset===symbol(i.first.asset)&&t.start===i.first.time))))continue
+  const seen=records.find(r=>r.kind==='mtSeen'&&r.mtKey===mtKey)
+  if(known.has(mtKey)||records.some(t=>t.kind==='plan'&&t.account===f.account&&(t.ticket===i.id||t.ticket===i.first.ticket||(!t.ticket&&t.asset===symbol(i.first.asset)&&t.start===i.first.time))))continue
   const a=i.first
+  if(i.pos){
+   if(!seen)result.push({...wrap('mtSeen',{mtKey,account:f.account,currency:f.data.currency,ticket:i.id,asset:symbol(a.asset),start:a.time,side:a.side,entry:a.price,lots:a.lots,sl:a.sl||null,tp:a.tp||null}),scope:f.scope})
+   continue
+  }
   result.push({...wrap('ledger',{mtKey,account:f.account,currency:f.data.currency,ticket:i.id,
    asset:symbol(a.asset),start:a.time,end:i.last.time,side:a.side,entry:a.price,exit:i.last.price,
    lots:a.lots,sl:a.sl||null,tp:a.tp||null,pnl:i.pnl,deals:i.deals,valid:i.valid,
-   category:mtPurpose(f,i)||'Sin clasificar'}),scope:'Histórico'})
+   category:mtPurpose(f,i)||'Sin clasificar'}),scope:seen?.scope||'Histórico'})
  }
  return result
 }
@@ -319,16 +327,27 @@ function archiveRows(){
  const m=new Map()
  for(const r of records)if(r.kind==='ledger'&&!plans.has(r.mtKey)&&!m.has(r.mtKey))m.set(r.mtKey,r)
  return Array.from(m.values(),r=>{
- const history=records.filter(y=>y.kind==='reflection'&&y.archiveKey===r.mtKey)
+ const history=records.filter(y=>['reflection','extra'].includes(y.kind)&&y.archiveKey===r.mtKey)
+ const extra={}
+ for(const h of history.filter(y=>y.kind==='extra'))for(const k of [...Object.keys(definitions),...signals.map(v=>'signal_'+v)])if(!r[k]&&!extra[k]&&h[k])extra[k]=h[k]
  const purpose=records.findLast(y=>y.kind==='mtPurpose'&&y.mtKey===r.mtKey)
- const last=history.at(-1)
+ const last=history.findLast(y=>y.kind==='reflection')
  const category=purpose&&(!last||purpose.at>last.at)?purpose.purpose:last?.category||r.category
- return {...r,history,category:category==='Pendiente'?'Sin clasificar':category,
+ return {...r,...extra,history,rules:extra.rules||last?.discipline,feeling:last?.feeling,category:category==='Pendiente'?'Sin clasificar':category,
  status:r.valid?'Cerrada':'Revisión',capture:'Archivo MT5',riskSource:'Riesgo inicial sin confirmar · primera y última ejecución'}
  })
 }
+function pendingRows(){
+ const archive=archiveRows()
+ const known=new Set(archive.concat(records.filter(t=>t.kind==='plan')).map(t=>t.mtKey))
+ const open=local().filter(r=>r.kind==='mtSeen'&&!known.has(r.mtKey)).map(r=>{
+  let history=records.filter(y=>y.kind==='reflection'&&y.archiveKey===r.mtKey)
+  return {...r,history,category:history.at(-1)?.category||'Sin clasificar',status:'Por verificar',capture:'Observada en MT5',riskSource:'Última posición observada sin cierre confirmado. Revisa MT5 Bridge.'}
+ })
+ return archive.filter(t=>t.scope===scope).concat(open)
+}
 function diaryRows(){
- return trades(false).filter(t=>!t.miss).concat(scope==='Histórico'?archiveRows():[])
+ return trades(false).filter(t=>!t.miss).concat(pendingRows())
 }
 function allRows(){
  let old=scope,out=[]
@@ -354,10 +373,10 @@ async function metrics(el){
 async function combinedCSV(){
  await read()
  const accounts=getAccounts(),names=Object.fromEntries(accounts.map(a=>[a.id,a.name]))
- const columns=['Origen','Muestra','Cuenta','Moneda','ID','Activo','Lado','Inicio','Fin','Estado','Lotes','Entrada','Salida','SL','TP','Riesgo','Neto','R','Categoría','Disciplina','Notas','Ejecuciones','Datos manuales']
+ const columns=['Origen','Muestra','Cuenta','Moneda','ID','Activo','Lado','Inicio','Fin','Estado','Lotes','Entrada','Salida','SL','TP','Riesgo','Neto','R','Categoría','Disciplina','Notas','Ejecuciones','Datos manuales','Origen del riesgo','Criterios']
  const data=allRows().map(t=>[t.capture||'Investigación',t.scope,t.account,t.currency,t.ticket||t.id,t.asset,t.side,t.start,t.end,t.status,t.lots,t.entry,t.exit,t.sl,t.tp,t.initialExposure||t.risk,t.pnl,t.r,t.category,t.rules,
- [t.lesson,...t.history.filter(h=>h.kind==='reflection').map(h=>[h.stage,h.feeling,h.discipline,h.note].filter(Boolean).join(' · '))].filter(Boolean).join('\n'),JSON.stringify(t.deals||[]),''])
- for(const t of getTrades())data.push(['Manual','Archivo',(t.accountsUsed||[]).map(id=>names[id]||id).join(' / '),'',t.id,t.asset,t.side,t.date+' '+(t.timeOpen||''),t.timeClose,'Manual',t.lotSize,t.entryPrice,t.exitPrice,t.stopLoss,t.takeProfit,'',t.pnl,'','',t.rulesFollowed,t.notes,'',JSON.stringify({tesis:t.thesis,tipo:t.thesisType,etiquetas:t.tags,informe:t.tradeReportUrl,roi:t.roi,min:t.holdMinutes,salida:t.exitLogic,riesgo:t.riskPct,tipoRiesgo:t.riskType})])
+ [t.lesson,...t.history.filter(h=>h.kind==='reflection').map(h=>[h.stage,h.feeling,h.discipline,h.note].filter(Boolean).join(' · '))].filter(Boolean).join('\n'),JSON.stringify(t.deals||[]),'',t.riskSource,JSON.stringify(Object.fromEntries(Object.keys(keys).filter(k=>t[k]!=null&&t[k]!=='').map(k=>[k,t[k]])))])
+ for(const t of getTrades())data.push(['Manual','Archivo',(t.accountsUsed||[]).map(id=>names[id]||id).join(' / '),'',t.id,t.asset,t.side,t.date+' '+(t.timeOpen||''),t.timeClose,'Manual',t.lotSize,t.entryPrice,t.exitPrice,t.stopLoss,t.takeProfit,'',t.pnl,'','',t.rulesFollowed,t.notes,'',JSON.stringify({tesis:t.thesis,tipo:t.thesisType,etiquetas:t.tags,informe:t.tradeReportUrl,roi:t.roi,min:t.holdMinutes,salida:t.exitLogic,riesgo:t.riskPct,tipoRiesgo:t.riskType}),'',''])
  const cell=v=>{let s=String(v??'');if(/^\s*[-=+@]/.test(s)&&!Number.isFinite(+s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
  download('MacroDesk-'+bogotaDate()+'.csv','\uFEFF'+[columns,...data].map(r=>r.map(cell).join(',')).join('\r\n'))
 }
@@ -462,11 +481,11 @@ function dayMargin(d,c,m){
 let diaryFilter={}
 function historicalSearch(rows){
  const options=k=>['',...new Set(rows.map(r=>r[k]).filter(Boolean))].sort()
- const filteredRows=rows.filter(r=>Object.entries(diaryFilter).every(([k,v])=>!v||(k==='date'?r.start.startsWith(v):r[k]===v)))
- return {filteredRows,tools:'<div class="jg" data-search>'+field('account','Cuenta',diaryFilter.account,options('account'))+field('asset','Instrumento',diaryFilter.asset,options('asset'))+field('category','Clasificación',diaryFilter.category,['',...categories])+field('date','Día en Bogotá',diaryFilter.date,'date')+'</div><p>'+filteredRows.length+' de '+rows.length+' fichas · '+btn('Limpiar filtros','resetDiary')+'</p>'}
+ const filteredRows=rows.filter(r=>Object.entries(diaryFilter).every(([k,v])=>!v||(k==='date'?r.start.startsWith(v):k==='state'?v==='Sin notas'?!r.history.some(y=>y.kind==='reflection'):v==='Con notas'?r.history.some(y=>y.kind==='reflection'):v==='Sin riesgo'?r.status==='Cerrada'&&!Number.isFinite(r.r)&&r.category!=='Mantenimiento':v==='Con riesgo'?Number.isFinite(r.r):r.status==='Revisión':r[k]===v)))
+ return {filteredRows,tools:'<div class="jg" data-search>'+field('account','Cuenta',diaryFilter.account,options('account'))+field('asset','Instrumento',diaryFilter.asset,options('asset'))+field('category','Clasificación',diaryFilter.category,['',...categories])+field('date','Día en Bogotá',diaryFilter.date,'date')+field('state','Revisión',diaryFilter.state,['','Sin notas','Con notas','Sin riesgo','Con riesgo','Revisión'])+'</div><p>'+filteredRows.length+' de '+rows.length+' fichas · '+btn('Limpiar filtros','resetDiary')+'</p>'}
 }
 function candidates(){
- return archiveRows().filter(r=>r.valid&&r.category==='Sin clasificar'&&+r.lots===.01&&r.start&&r.end&&Date.parse(r.end+'Z')>=Date.parse(r.start+'Z')&&Date.parse(r.end+'Z')-Date.parse(r.start+'Z')<=120000)
+ return archiveRows().filter(r=>r.scope==='Histórico'&&r.valid&&r.category==='Sin clasificar'&&+r.lots===.01&&r.start&&r.end&&Date.parse(r.end+'Z')>=Date.parse(r.start+'Z')&&Date.parse(r.end+'Z')-Date.parse(r.start+'Z')<=120000)
 }
 function maintenanceBatch(){
  const a=candidates().sort((a,b)=>b.start.localeCompare(a.start))
@@ -503,10 +522,10 @@ async function directoryStore(action,handle){
   t.onabort=()=>reject(t.error)
  })}finally{db.close()}
 }
-async function reconnect(){
+async function reconnect(ask=true){
  const dir=await directoryStore('get')
  check(dir&&dir.name.toLowerCase()==='macrodeskmt5','Primero conecta la carpeta y elige Recordar carpeta.')
- check(await dir.queryPermission({mode:'read'})==='granted'||await dir.requestPermission({mode:'read'})==='granted','Chrome necesita que vuelvas a elegir la carpeta.')
+ check(await dir.queryPermission({mode:'read'})==='granted'||(ask&&await dir.requestPermission({mode:'read'})==='granted'),'Chrome necesita tu permiso. Pulsa Reanudar carpeta y cuentas en MT5 Bridge.')
  check(!reading&&!watching,'Detén la lectura actual antes de reanudar.')
  mtDir=dir;await scanMT();watching=true;intervalMT??=setInterval(pollMT,10000)
 }
@@ -660,9 +679,9 @@ async function folderMT(){
 
 function monitor(){
  let feed=feeds.get(source),d=feed?.data
- let intro=card('MT5   /   Monitor local',`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+'<p>Recordar guarda la referencia de lectura en este navegador. Al volver, pulsa Reanudar. Chrome puede pedir permiso. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||'La lectura se detiene al cerrar la pestaña. El historial se actualiza al volver a elegir el archivo.')+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
+ let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Al volver, pulsa Reanudar. Chrome puede pedir permiso. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||'La lectura se detiene al cerrar la pestaña. El historial se actualiza al volver a elegir el archivo.')+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
  intro+='<div id="mtboard">'+boardMT()+'</div>'
- if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas','<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
+ if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas',(mtDir?btn('Recordar y activar cuentas conocidas','saveAndResume'):'')+'<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
  if(!d)return intro
  intro+=rulesMT(feed)
  let names=currentAccounts().map(x=>x.name)
@@ -691,7 +710,8 @@ async function labelMT(d){
 }
 function mtPurpose(f,i){
  const key=makeMtKey(f,i)
- const tag=records.findLast(x=>(x.kind==='mtPurpose'&&x.mtKey===key)||(x.kind==='reflection'&&x.archiveKey===key));return tag?.purpose||tag?.category||(i.confirmedMaintenance?'Mantenimiento':'')
+ const id=records.find(p=>p.kind==='plan'&&p.mtKey===key)?.id
+ const tag=records.findLast(x=>(x.kind==='mtPurpose'&&x.mtKey===key)||(x.kind==='reflection'&&(x.archiveKey===key||id&&id===x.parent)));return tag?.purpose||tag?.category||(i.confirmedMaintenance?'Mantenimiento':'')
 }
 function maintenanceSummary(f){
  const a=f.data.items.filter(x=>mtPurpose(f,x)==='Mantenimiento')
@@ -705,18 +725,21 @@ function mtRows(feed){
  }).join('')||'<p>Sin ejecuciones en el periodo.</p>')
 }
 function mtBuild(f,i,manual){
- if(!i.valid||mtPurpose(f,i)==='Mantenimiento')return []
- const a=i.first,mtKey=makeMtKey(f,i),out=[],scopeMT=f.scope
+ if(!i.valid)return []
+ const a=i.first,mtKey=makeMtKey(f,i),out=[]
+ const original=records.find(r=>['ledger','mtSeen','plan'].includes(r.kind)&&r.mtKey===mtKey)
+ if(original&&original.account!==f.account)return []
+ const scopeMT=original?.scope||(!i.pos?'Histórico':f.scope)
  let plan=records.find(x=>x.mtKey===mtKey&&x.kind==='plan')
  function event(kind,v){let y={...wrap(kind,v),scope:scopeMT,mtKey};out.push(y);return y}
  if(!plan){
- if(!manual&&!i.pos)return []
+ if((!manual&&!i.pos)||mtPurpose(f,i)==='Mantenimiento')return []
  let sl=+(manual?.sl||a.sl||i.pos?.sl),tp=+(manual?.tp||a.tp||i.pos?.tp),risk=+(manual?.risk||i.risk)
  if(!manual&&i.pos&&!risk&&!a.sl&&i.pos.sl&&!i.outs.length&&Math.abs(Date.parse(a.time+'-05:00')-f.data.stamp)<=120000&&f.data.stamp>=Date.parse(a.time+'-05:00'))risk=i.pos.risk
- if(!valid({entry:a.price,side:a.side,sl,tp,risk}))return []
+ if(![sl,tp,risk].every(Number.isFinite)||!valid({entry:a.price,side:a.side,sl,tp,risk}))return []
  if(records.some(x=>x.kind==='plan'&&x.account===f.account&&(x.ticket===a.ticket||x.ticket===i.id||(!x.ticket&&x.asset===symbol(a.asset)&&x.start===a.time))))return []
  let asset=symbol(a.asset),start=a.time,ctx=scopeMT!=='Histórico'&&start.slice(0,10)===bogotaDate()&&deskWeek(bogotaDate())===weekID?snapDesk(asset,start,''):{}
- plan=event('plan',{...ctx,currency:f.data.currency,account:f.account,idea:mtKey,asset,side:a.side,entry:a.price,sl,tp,risk,start,until:shift(start,24),ticket:i.id,capture:'MT5 Bridge',riskSource:manual?'Confirmado':!a.sl||!a.tp?'Estimación MT5 · niveles observados después de abrir, revisar':'Estimación MT5',retro:true})
+ plan=event('plan',{...ctx,currency:f.data.currency,account:f.account,idea:mtKey,asset,side:a.side,entry:a.price,sl,tp,risk,start,until:shift(start,24),ticket:i.id,capture:'MT5 Bridge',riskSource:manual?'Confirmado · '+(manual.evidence||'MT5 Bridge'):!a.sl||!a.tp?'Estimación MT5 · niveles observados después de abrir, revisar':'Estimación MT5',retro:true})
  event('open',{parent:plan.id,start,entry:a.price,lots:a.lots,initialExposure:risk})
  }
  if(plan.account!==f.account||plan.scope!==scopeMT)return []
@@ -733,11 +756,21 @@ function mtBuild(f,i,manual){
  }
  return out
 }
+async function lockedMT(fn){
+ const run=async()=>{records=(await io('events')).slice().sort((a,b)=>a.at.localeCompare(b.at));return fn()}
+ return globalThis.navigator?.locks?.request?navigator.locks.request('macrodesk-ingest-v1',run):run()
+}
 async function ingest(f,manual){
+ return lockedMT(()=>writeMT(f,manual))
+}
+async function writeMT(f,manual){
  let add=f.data.items.filter(i=>!manual||i.id===manual.position).flatMap(i=>mtBuild(f,i,manual))
  if(manual)check(add.length,'Verifica niveles y riesgo o revisa si existe un registro manual coincidente.')
- if(!manual)add.push(...archiveEvents(f))
- if(add.length){await io('events',add);records.push(...add)}
+ if(!manual){
+ const newPlans=new Set(add.filter(r=>r.kind==='plan').map(r=>r.mtKey))
+ add.push(...archiveEvents(f).filter(t=>!newPlans.has(t.mtKey)))
+ }
+ if(add.length){await io('events',add);records=records.concat(add)}
  return add.length
 }
 async function pollMT(){
@@ -746,7 +779,8 @@ async function pollMT(){
  try{
  let before=feeds.size
  try{await scanMT();if(bridgeError)errors.push(bridgeError)}catch(err){errors.push(err.message)}
- if(!diary&&before===0&&feeds.size&&view===10&&!busy)draw()
+ if(feeds.size>before&&watching&&!busy&&autoEnabled())await activateKnown(true)
+ if(!diary&&feeds.size>before&&view===10&&!busy&&!root.querySelector('form:focus-within'))draw()
  for(let f of feeds.values()){
  if(!f.handle)continue
  try{
@@ -757,13 +791,18 @@ async function pollMT(){
  check(d.key===f.data.key,'La identidad del archivo cambió.')
  await labelMT(d)
  f.data=d
- if(f.active&&await ingest(f)&&diary&&$('jmsg')){
+ if(f.active&&await ingest(f)&&$('jmsg')){
+ if(!diary){
+ if([0,3,5,7].includes(view))$('jmsg').innerHTML='MT5 guardó nuevos datos. '+btn('Actualizar vista','refreshDiary')
+ }else{
  if(!root.querySelector('form'))draw()
- else $('jmsg').innerHTML='Cambios de MT5. Guarda tu nota o '+btn('Actualizar y descartar borrador','refreshDiary')
+ else $('jmsg').innerHTML='Cambios de MT5. Guarda la nota antes de actualizar. '+btn('Actualizar vista','refreshDiary')
+ }
  }
  f.modified=file.lastModified
  }catch(err){errors.push(err.message)}
  }
+ if($('md-live'))$('md-live').textContent=liveLine()
  if(!diary&&view===10&&$('mtboard'))$('mtboard').innerHTML=boardMT()
  if(!diary&&view===10&&$('mtlive')&&feeds.has(source)){
  $('mtlive').innerHTML=mtLive(feeds.get(source).data)
@@ -793,15 +832,47 @@ function data(){
  card('Respaldo local',`<p>${records.length} registros en este navegador. El respaldo contiene todos los grupos, notas y capturas. Las velas se vuelven a importar desde su archivo original.</p>`+btn('Descargar respaldo JSON','backup')+form('restore',field('upload','Respaldo propio','','file',true),'Agregar registros faltantes'))+
  card('Supabase · sincronización manual','<p>Cuenta de Supabase Auth del proyecto, independiente del código IA. Requiere clave pública configurada en Cloud Sync. Combina todas las muestras locales, incluidas capturas, sin sustituir registros. Usa un perfil de navegador personal. Las velas permanecen locales.</p>'+form('sync',field('email','Correo','','email',true)+field('password','Contraseña','','password',true)+field('action','Acción','',['Sincronizar','Crear cuenta']),'Continuar'))
 }
+function historicalCount(){
+ return records.filter(r=>r.scope==='Histórico'&&r.kind==='plan').length+archiveRows().filter(r=>r.scope==='Histórico').length
+}
+function liveLine(){
+ const list=[...feeds.values()],active=list.filter(f=>f.active)
+ const fresh=active.filter(f=>Math.abs(Date.now()-f.data.stamp)<=60000)
+ return (startMsg?startMsg+' · ':'')+(!watching?'MT5 sin lectura en esta pestaña · datos guardados':(active.length+' de '+list.length+' cuentas con registro activo · '+(fresh.length?'lectura reciente de '+fresh.map(f=>f.account).join(', '):'sin lectura reciente')))
+}
+function sharedPanel(){
+ const list=diaryRows(),all=list.filter(t=>t.status==='Cerrada')
+ const core=all.filter(t=>t.category!=='Mantenimiento')
+ const hist=scope==='Histórico'?0:historicalCount()
+ const top='<div class="shortcut">'+(hist?btn('Abrir Histórico · '+hist+' fichas','archiveView'):'')+btn('Revisar en Journal','goDiary')+btn('Ver conexión MT5','tab',10)+'</div>'
+ const live='<p id="md-live" role="status">'+e(liveLine())+'</p>'
+ if(!list.length)return card('Inicio · '+scope,live+top+'<p>Aquí aparecerán las operaciones de esta muestra. Los cierres anteriores a la conexión se guardan en Histórico.</p>')
+ const countNotes=a=>a.filter(r=>r.history.some(y=>y.kind==='reflection')).length
+ let html=live+tiles([['Cierres',all.length],['Mantenimiento',all.length-core.length],['Sin clasificar',core.filter(t=>t.category==='Sin clasificar').length],['Sin riesgo inicial',core.filter(t=>!Number.isFinite(t.r)).length],['Con reflexión',countNotes(core)+' / '+core.length],['Por verificar',list.filter(t=>['Revisión','Por verificar'].includes(t.status)).length]])+top
+ if(view===3){
+ const {tools,filteredRows}=historicalSearch(list)
+ const rows=filteredRows.sort((a,b)=>b.start.localeCompare(a.start))
+ html+=tools+'<div class="jg">'+field('jumpId','Elige una ficha',rows[0]?.id,rows.map(r=>[r.id,fmt(r)+' · '+r.status+' · '+(r.ticket||r.id.slice(0,6))]))+'</div>'+(rows.length?btn('Abrir ficha y notas','jumpDiary'):'')
+ html+='<div style="max-height:450px;overflow:auto">'+table('Bogotá|Cuenta|Par|Lado|Estado|Clasificación|Entrada|SL|TP|Neto|R|Notas|Posición',rows.map(t=>[t.start.replace('T',' '),t.account,t.asset,t.side,t.status,t.category,t.entry,t.sl,t.tp,n(t.pnl),n(t.r),countNotes([t])?'Sí':'—',t.ticket]))+'</div><p>Los datos de MT5 se completan desde la ficha. Más abajo puedes gestionar los planes y las posiciones con riesgo registrado.</p>'
+ }else{
+ html+='<p>Resumen completo de la muestra antes de filtros. El neto se expresa en la moneda de cada cuenta y excluye mantenimiento. Las métricas en R requieren riesgo inicial y pueden incluir estimaciones de MT5.</p>'
+ html+=table('Cuenta|Cierres|Mantenimiento|Sin clasificar|Neto sin mant.|Con R|Con reflexión',group(all,'account').map(([name,rows])=>{
+ const a=rows.filter(t=>t.category!=='Mantenimiento')
+ return [name,rows.length,rows.length-a.length,a.filter(t=>t.category==='Sin clasificar').length,a.length?n(sum(a.map(t=>+t.pnl))):'—',a.filter(t=>Number.isFinite(t.r)).length,countNotes(a)]
+ }))
+ if(view===5)html+=table('Clasificación|Cuenta|Cierres|Neto|Con R',group(core.map(t=>({...t,bucket:t.category+' · '+t.account})),'bucket').map(([key,a])=>[a[0].category,a[0].account,a.length,n(sum(a.map(t=>+t.pnl))),a.filter(t=>Number.isFinite(t.r)).length]))
+ }
+ return card('Registro compartido · '+scope,html)
+}
 function draw(){
  if(diary){
  root.innerHTML='<div class="jhead"><h2>Diario de operaciones</h2>'+field('scope','Muestra',scope,['Forward','Histórico','Real'])+'</div><p id="jmsg" role="status"></p>'+diaryPage()
  if(root.querySelector)restoreDraft()
  return
  }
- let a=trades([0,5,6,7].includes(view)).filter(x=>x.end).sort((a,b)=>a.end.localeCompare(b.end)),g=filtered(a)
+ let a=trades([0,5,6,7].includes(view)).filter(x=>x.end&&Number.isFinite(x.r)&&x.category!=='Mantenimiento').sort((a,b)=>a.end.localeCompare(b.end)),g=filtered(a)
  const pages=[()=>overview(g),macro,planner,()=>journal(false),()=>journal(true),()=>overview(g)+Object.keys(keys).map(k=>card(keys[k],breakdown(g,k))).join(''),()=>simulator([...g,...filtered(trades().filter(x=>x.miss))]),()=>audit(g),data,quick,monitor]
- root.innerHTML=`<div class="jhead"><div><small>MACRODESK   /   INVESTIGACIÓN     •     BOGOTÁ</small><h2>${tabs[view]}</h2></div>${field('scope','Muestra',scope,['Forward','Histórico','Real'])}</div><nav>${tabs.map((x,i)=>`<button data-do="tab" data-v="${i}" aria-pressed="${i===view}">${x}</button>`).join('')}</nav><p id="jmsg" role="status"></p>${[0,5,6,7].includes(view)?'<details id="jfilter"><summary>Filtros · '+g.length+' de '+a.length+' cierres</summary>'+filters(a)+'</details>':''}${pages[view]()}`
+ root.innerHTML=`<div class="jhead"><div><small>MACRODESK   /   INVESTIGACIÓN     •     BOGOTÁ</small><h2>${tabs[view]}</h2></div>${field('scope','Muestra',scope,['Forward','Histórico','Real'])}</div><nav>${tabs.map((x,i)=>`<button data-do="tab" data-v="${i}" aria-pressed="${i===view}">${x}</button>`).join('')}</nav><p id="jmsg" role="status"></p>${[0,3,5,7].includes(view)?sharedPanel():""}${[0,5,6,7].includes(view)?'<details id="jfilter"><summary>Filtros de análisis en R · '+g.length+' de '+a.length+' cierres</summary>'+filters(a)+'</details>':''}${pages[view]()}`
  if(view===9)populate(root.querySelector('form[data-form=quick]'),true)
 }
 function download(name,data){
@@ -840,16 +911,41 @@ async function sync(p){
 }
 async function submit(f){
  let k=f.dataset.form,p=Object.fromEntries(new FormData(f)),parent=f.closest('[data-parent]')?.dataset.parent,x=trades().find(v=>v.id===parent)
- if(k==='reflection')parent=chosen
+ if(k==='confirmArchive'){
+ check(diary&&chosen===p.record,'Vuelve a abrir la ficha.')
+ return lockedMT(async()=>{
+ const t=pendingRows().find(r=>r.id===p.record)
+ check(t?.valid&&t.status==='Cerrada'&&t.category!=='Mantenimiento'&&t.deals?.length>1,'Selecciona un cierre válido sin riesgo confirmado.')
+ check([p.sl,p.tp,p.risk].every(v=>Number.isFinite(+v)&&+v>0)&&valid({...t,sl:+p.sl,tp:+p.tp,risk:+p.risk})&&p.evidence?.trim(),'Verifica la fuente, el riesgo y los niveles originales.')
+ const i={id:t.ticket,first:t.deals[0],last:t.deals.at(-1),outs:t.deals.slice(1),deals:t.deals,pnl:t.pnl,valid:true}
+ const f={account:t.account,scope:t.scope,data:{key:t.mtKey.split('#')[0],currency:t.currency,items:[i]}}
+ check(makeMtKey(f,i)===t.mtKey,'Revisa la cuenta y la posición.')
+ await writeMT(f,{...p,position:t.ticket})
+ const next=records.find(r=>r.kind==='plan'&&r.mtKey===t.mtKey)
+ try{const draft=sessionStorage.getItem(draftKey(chosen));if(draft)sessionStorage.setItem(draftKey(next.id),draft)}catch{}
+ chosen=next.id;diaryFilter={};return 'Riesgo documentado en '+t.scope+'. Se conservaron las notas y ejecuciones.'
+ })
+ }
+ if(k==='reflection'||k==='extra'&&diary)parent=chosen
  if(parent)p.parent=parent
+ if(k==='extra'&&diary){
+ const t=diaryRows().find(t=>t.id===parent)
+ check(t&&t.kind!=='mtSeen','Reabre la ficha.')
+ if(t.kind==='ledger')p.archiveKey=t.mtKey
+ check(Object.keys(p).some(k=>k!=='parent'&&k!=='archiveKey'&&p[k]&&typeof p[k]==='string'),'Completa algún criterio antes de guardar.')
+ }
  if(p.photo?.size){
  check(['image/png','image/jpeg'].includes(p.photo.type)&&p.photo.size<12000000,'Usa JPEG o PNG inferior a 12 MB.')
  let b=await createImageBitmap(p.photo),c=document.createElement('canvas'),scale=Math.min(1,1440/b.width);c.width=b.width*scale;c.height=b.height*scale;c.getContext('2d').drawImage(b,0,0,c.width,c.height);p.photo=c.toDataURL('image/jpeg',.8)
  }else delete p.photo
  if(k==='reflection'){
- check(diary&&p.note.trim()&&diaryRows().some(t=>t.id===parent&&!t.miss),'Selecciona una ficha y escribe tu reflexión.')
- await save(wrap('reflection',{...p,parent,archiveKey:records.find(r=>r.id===parent&&r.kind==='ledger')?.mtKey}))
+ const orig=records.find(r=>r.id===parent)
+ const row=diaryRows().find(t=>t.id===parent||orig?.mtKey&&orig.mtKey===t.mtKey)
+ check(diary&&p.note.trim()&&row&&!row.miss,'Selecciona una ficha y escribe tu reflexión.')
+ chosen=row.id
+ await save(wrap('reflection',{...p,parent,archiveKey:records.find(r=>r.id===parent&&['ledger','mtSeen'].includes(r.kind))?.mtKey}))
  try{sessionStorage.removeItem(draftKey(parent))}catch{}
+ if(diaryFilter.state||diaryFilter.category)diaryFilter={}
  return 'Reflexión guardada en la misma ficha.'
  }
  if(p.asset){p.asset=symbol(p.asset);check(/^[A-Z0-9._-]{2,30}$/.test(p.asset),'Símbolo inválido')}
@@ -866,7 +962,7 @@ async function submit(f){
  check(feed&&!reading,'Lectura en curso. Vuelve a intentarlo.')
  if(k==='manualMT'){check(feed.active,'Activa la cuenta antes de importar.');await ingest(feed,p);return 'Ficha incorporada'}
  check(![...feeds.values()].some(a=>a!==feed&&a.active&&a.account===p.account),'Esta cuenta ya tiene otro archivo vinculado.')
- check(!records.some(x=>x.kind==='plan'&&x.mtKey&&x.account===p.account&&!x.mtKey.startsWith(source+'#')),'Ese nombre ya figura vinculado a otra cuenta MT5.')
+ check(!records.some(x=>x.mtKey&&x.account===p.account&&!x.mtKey.startsWith(source+'#')),'Ese nombre ya figura vinculado a otra cuenta MT5.')
  const data=decodeDeskMT5(await (await feed.handle.getFile()).text(),+p.offset)
  check(data.key===source,'Cambió el archivo seleccionado.')
  await labelMT(data)
@@ -894,7 +990,7 @@ async function submit(f){
  p.capture='Rápida';p.retro=p.start<now();p.idea=p.idea||uid();p.manual='1.0';p.rr=n(Math.abs((p.tp-p.entry)/(p.entry-p.sl)))
  p.pct=+p.base>0?100*p.risk/p.base:''
  p.checkRisk=p.pct&&+p.monthBase>0?(p.pct>risk(p).cap+1e-9?'Supera los límites':'Dentro del límite registrado'):'Sin evaluar · faltan saldos'
- check(!p.ticket||!trades().some(y=>y.account===p.account&&y.ticket===p.ticket),'Ya existe ese ticket en esta cuenta y muestra.')
+ check(!p.ticket||!allRows().some(y=>y.account===p.account&&y.ticket===p.ticket),'Ya existe ese ticket en esta cuenta y muestra.')
  let plan=wrap('plan',p)
  await save(plan,...(p.state==='Ya ejecutada'?[wrap('open',{parent:plan.id,entry:p.entry,start:p.start,initialExposure:+p.risk})]:[]))
  focusTrade=plan.id;view=3;launchPair=''
@@ -919,13 +1015,13 @@ async function submit(f){
  check(!a.some(x=>old.has(x.t)),'Hay fechas ya importadas. Separa los tramos.')
  await io('prices',[{id:uid(),asset:p.asset,bars:a}]);await read()
  }else{
- let rows=[],used=new Set(),existing=trades().filter(x=>x.account===p.account)
+ let rows=[],used=new Set(),existing=allRows().filter(x=>x.account===p.account)
  for(let x of a){
  check(x.ticket&&!used.has(x.ticket)&&x.start<x.end&&valid(x)&&+x.exit>0,'Ticket duplicado, niveles o fechas inválidas.');used.add(x.ticket)
  let same=existing.filter(y=>y.ticket===x.ticket)
  if(same.length){
  let y=same[0]
- check(same.length===1&&y.status==='Abierta'&&y.asset===symbol(x.symbol)&&y.side===x.side&&y.start===x.start&&+x.entry===+y.entry&&+x.sl===+y.sl&&+x.tp===+y.tp&&Math.abs(x.risk-(y.initialExposure||y.risk))<.01,'Ticket existente sin coincidencia exacta o ya cerrado. Revisa la cuenta, zona horaria y niveles.')
+ check(same.length===1&&y.scope===scope&&y.status==='Abierta'&&y.asset===symbol(x.symbol)&&y.side===x.side&&y.start===x.start&&+x.entry===+y.entry&&+x.sl===+y.sl&&+x.tp===+y.tp&&Math.abs(x.risk-(y.initialExposure||y.risk))<.01,'Ticket existente sin coincidencia exacta o ya cerrado. Revisa la cuenta, zona horaria y niveles.')
  rows.push(wrap('close',{parent:y.id,end:x.end,exit:x.exit,pnl:x.pnl,reason:'MT5'}))
  continue
  }
@@ -970,10 +1066,23 @@ const categories=['Sin clasificar','Estrategia','Fuera del plan','Mantenimiento'
 function reflections(x){
  return x.history.filter(y=>y.kind==='reflection').map(y=>`<article><strong>${e(y.stage)} · ${e(y.category)}</strong><p>${e(y.at.slice(0,16).replace('T',' '))} UTC · ${e(y.feeling||'Sin emoción indicada')} · Plan: ${e(y.discipline||'Sin evaluar')}</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${e(y.note)}</div>${y.photo?.startsWith('data:image/jpeg;base64,')?'<img alt="Captura del análisis" src="'+e(y.photo)+'">':''}</article>`).reverse().join('')
 }
+function enrichment(t){
+ let html=''
+ if(t.kind==='ledger'&&t.valid&&t.category!=='Mantenimiento'){
+ html+='<details><summary>Documentar riesgo inicial y calcular R</summary><p>Usa la evidencia original de la entrada. Si falta, conserva solo el resultado monetario. El precio de salida es la última ejecución y el neto incluye todos los parciales. Guarda antes cualquier captura pendiente.</p>'+
+ form('confirmArchive','<input type="hidden" name="record" value="'+e(t.id)+'">'+num('sl','Stop inicial',t.sl||'')+num('tp','Objetivo inicial',t.tp||'')+num('risk','Riesgo inicial · '+t.currency)+field('evidence','Fuente del riesgo','','text',true),'Confirmar riesgo documentado')+'</details>'
+ }
+ if(t.kind!=='mtSeen'&&t.category!=='Mantenimiento'){
+ const known=Object.entries(keys).filter(([k])=>t[k]&&k!=='ticket').map(([k,l])=>[l,t[k]])
+ html+='<details><summary>Criterios de Investigación · ver y completar</summary>'+tiles(known)+form('extra',sections(t,true),'Guardar criterios en ambas vistas')+'</details>'
+ }
+ if(t.deals?.length)html+='<details><summary>Desglose MT5 · '+t.deals.length+' ejecuciones</summary>'+table('Bogotá|Lado|Lotes|Precio|Bruto|Comisión|Swap|Cargo',t.deals.map(d=>[d.time,d.side,d.lots,d.price,n(d.profit),n(d.commission),n(d.swap),n(d.fee)]))+'</details>'
+ return html
+}
 function diaryPage(){
  let {filteredRows:rows,tools}=historicalSearch(diaryRows());rows.sort((a,b)=>b.start.localeCompare(a.start))
  let x=rows.find(t=>t.id===chosen)||rows[0]
- let intro=(scope!=='Histórico'&&archiveRows().length?btn('Abrir Histórico · '+archiveRows().length+' posiciones','archiveView'):'')+'<p>Fichas compartidas con Investigación · Hora de Bogotá. Los archivos pendientes de validación siguen en MT5 Bridge. Los cierres recuperados están en Histórico. CSV incluye todas las muestras y el archivo manual.</p>'
+ let intro='<p id="md-live">'+e(liveLine())+'</p>'+(scope!=='Histórico'&&historicalCount()?btn('Abrir Histórico · '+historicalCount()+' posiciones','archiveView'):'')+'<p>Fichas compartidas con Investigación · Hora de Bogotá. Los archivos pendientes de validación siguen en MT5 Bridge. Los cierres recuperados están en Histórico. CSV incluye todas las muestras y el archivo manual.</p>'
  intro+=tools+(scope==='Histórico'?maintenanceBatch():'')
  if(!x)return intro+card('Sin fichas para estos filtros','<p>Elige otra muestra o revisa Investigación → MT5 Bridge. Para una idea nueva usa Registro rápido.</p>')
  chosen=x.id
@@ -981,7 +1090,7 @@ function diaryPage(){
  return intro+field('diaryId','Operación o plan · '+rows.length,x.id,rows.map(t=>[t.id,fmt(t)+' · '+t.status+' · '+(t.ticket||t.id.slice(0,6))]))+
  card(x.asset+' · '+x.account+' · '+x.status,tiles([['Entrada',x.entry],['SL inicial',x.sl],['TP inicial',x.tp],['Lotes',x.lots??'—'],['Riesgo inicial',n(x.initialExposure||x.risk)],['Salida',x.exit??'—'],['Neto',n(x.pnl)],['Resultado',Number.isFinite(x.r)?n(x.r)+' R':'—']])+
  '<p>'+e(x.start+' → '+(x.end||x.status)+' · '+(x.capture||'Plan')+' · '+(x.riskSource||'Verifica el riesgo inicial'))+'</p>')+
- card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
+ enrichment(x)+card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
  field('category','Clasificación',x.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
  '<label style="grid-column:1/-1">Tesis, decisiones y aprendizaje<textarea name="note" required maxlength="15000" rows="5" placeholder="¿Qué vi? ¿Qué hice? ¿Qué repetiría o cambiaría?"></textarea></label>'+
  photo+'<p>En Windows, haz clic en el texto y pulsa Windows + H para dictar. Revisa la transcripción antes de guardar.</p>','Guardar reflexión')+
@@ -1008,6 +1117,34 @@ function connectDiary(){
 }
 if(typeof MutationObserver!=='undefined')connectDiary()
 
+const autoKey='md.mt5.auto.v1'
+let triedAuto=false,startMsg=''
+function autoEnabled(){try{return localStorage.getItem(autoKey)==='1'}catch{return false}}
+async function activateKnown(fromScan=false){
+ check(fromScan||!reading,'Espera a que termine la lectura.')
+ let total=0,issues=[]
+ for(const [key,f] of feeds){
+ try{
+ const c=profileMT(key)
+ if(f.active||!c.account||c.account!==f.account||!['Forward','Real','Histórico'].includes(c.dest))continue
+ check(currentAccounts().some(a=>a.name===c.account),'La cuenta ya no está activa en Journal.')
+ check(![...feeds.values()].some(g=>g!==f&&g.account===c.account),'Revisa asociaciones duplicadas.')
+ check(!records.some(r=>r.mtKey&&r.account===c.account&&!r.mtKey.startsWith(key+'#')),'Identidad distinta en el historial.')
+ const d=decodeDeskMT5(await (await f.handle.getFile()).text(),c.offset)
+ check(d.key===key,'Revisa la identidad del archivo.')
+ await labelMT(d)
+ Object.assign(f,{data:d,scope:c.dest,offset:d.offset})
+ await ingest(f);f.active=true;total++
+ }catch(err){issues.push(f.account+' · '+err.message)}
+ }
+ startMsg=issues.join(' · ')
+ return 'Cuentas reactivadas · '+total+(startMsg?' · '+startMsg:'')+(feeds.size?' · Revisa Journal → Histórico':' · Esperando archivos de MT5')
+}
+async function startAuto(){
+ if(triedAuto||watching||!autoEnabled())return
+ triedAuto=true
+ try{await reconnect(false);await activateKnown()}catch(err){startMsg=err.message}
+}
 async function mount(el,isDiary=false){
  diary=isDiary
 
@@ -1021,6 +1158,12 @@ async function mount(el,isDiary=false){
  return
  }
  act(async()=>{
+ if(k==='jumpDiary'||k==='goDiary'){
+ chosen=k==='jumpDiary'?root.querySelector('[name=jumpId]').value:''
+ if(k==='goDiary')diaryFilter={}
+ document.querySelector('.jp-tab[data-view="journal"]').click()
+ return false
+ }
  if(k==='resetDiary'){diaryFilter={};chosen='';return}
  if(k==='batchMaint'){
  const ids=new Set([...root.querySelectorAll('[data-maint]:checked')].map(b=>b.dataset.maint))
@@ -1029,12 +1172,12 @@ async function mount(el,isDiary=false){
  await save(...batch.map(t=>({...wrap('mtPurpose',{mtKey:t.mtKey,purpose:'Mantenimiento',pnl:t.pnl,currency:t.currency,asset:t.asset,start:t.start}),scope:'Histórico'})))
  return 'Mantenimiento · '+batch.length+' cierres clasificados.'
  }
- if(k==='archiveView'){diaryFilter={};scope='Histórico';filter={};chosen='';return}
+ if(k==='archiveView'){if(!diary)view=3;diaryFilter={};scope='Histórico';filter={};chosen='';return}
  if(k==='reviewText'){
  $('diary-reply').textContent=prompts(root.querySelector('textarea[name=note]').value)
  return false
  }
- if(k==='refreshDiary')return 'Ficha actualizada'
+ if(k==='refreshDiary'){await read();return 'Vista actualizada'}
  if(k==='copyCoach'){
  const {filter,...summary}=report
  await navigator.clipboard.writeText('Revisa este resumen agregado de Journal Pro. Usa solo estos datos. Señala los límites de la muestra, distingue errores de resultados, indica qué falta medir y propone una prueba en simulación. Si hay filtros, es una submuestra. '+JSON.stringify({...summary,filtered:Object.values(filter).some(Boolean)}))
@@ -1047,42 +1190,36 @@ async function mount(el,isDiary=false){
  await save(wrap('mtPurpose',{mtKey:makeMtKey(f,i),purpose,pnl:i.pnl,currency:f.data.currency,asset:i.first.asset,start:i.first.time}))
  return 'Clasificación · '+purpose
  }
- if(k==='rememberFolder'){check(mtDir,'Conecta la carpeta.');await directoryStore('put',mtDir);return 'Carpeta recordada en este navegador.'}
- if(k==='forgetFolder'){await directoryStore('delete');return 'Referencia eliminada. Usa Detener lectura para cerrar la sesión actual.'}
- if(k==='reuseFolder')await reconnect()
- if(k==='resumeKnown'||k==='reuseFolder'){
- check(!reading,'Espera a que termine la lectura.')
- let total=0
- for(const [key,f] of feeds){
- let c=profileMT(key)
- if(f.active||!c.account||c.account!==f.account||!['Forward','Real','Histórico'].includes(c.dest))continue
- check(![...feeds.values()].some(g=>g!==f&&g.account===c.account),'Revisa asociaciones duplicadas.')
- check(!records.some(r=>r.mtKey&&r.account===c.account&&!r.mtKey.startsWith(key+'#')),'Identidad distinta en el historial.')
- let d=decodeDeskMT5(await (await f.handle.getFile()).text(),c.offset)
- check(d.key===key,'Revisa la identidad del archivo.')
- await labelMT(d)
- Object.assign(f,{data:d,scope:c.dest,offset:d.offset})
- await ingest(f);f.active=true;total++
+ if(k==='rememberFolder'||k==='saveAndResume'){check(mtDir,'Conecta la carpeta.');await directoryStore('put',mtDir);if(k==='rememberFolder')return 'Carpeta recordada en este navegador.'}
+ if(k==='forgetFolder'){await directoryStore('delete');localStorage.removeItem(autoKey);startMsg='';return 'Referencia eliminada. Usa Detener lectura para cerrar la sesión actual.'}
+ if(k==='enableAuto'){
+ check(mtDir,'Conecta primero la carpeta MacroDeskMT5.')
+ await directoryStore('put',mtDir)
+ localStorage.setItem(autoKey,'1')
+ return 'Inicio automático activado. '+await activateKnown()
  }
- return 'Cuentas reactivadas · '+total+' · Revisa Journal → Histórico'
+ if(k==='disableAuto'){localStorage.removeItem(autoKey);return 'Inicio automático desactivado. La lectura de esta sesión continúa.'}
+ if(k==='reuseFolder')await reconnect()
+ if(k==='resumeKnown'||k==='reuseFolder'||k==='saveAndResume'){
+ return (k==='saveAndResume'?'Carpeta recordada · ':'')+await activateKnown()
  }
  if(k==='folderMT')return await folderMT()
  if(k==='pickMT'){await pickMT();return 'Comprueba la identidad de la cuenta antes de activar la incorporación.'}
- if(k==='stopMT'){watching=false;mtDir=null;feeds.clear();source='';clearInterval(intervalMT);intervalMT=null;return 'Lectura detenida'}
+ if(k==='stopMT'){localStorage.removeItem(autoKey);startMsg='';watching=false;mtDir=null;feeds.clear();source='';clearInterval(intervalMT);intervalMT=null;return 'Lectura detenida'}
  if(k==='selectMT'){source=v;return}
- if(k==='pauseMT'){feeds.get(source).active=false;return 'Incorporación pausada'}
+ if(k==='pauseMT'){feeds.get(source).active=false;localStorage.removeItem(autoKey);return 'Incorporación pausada. Inicio automático desactivado para conservar tu decisión.'}
  if(k==='flat'){exportRows();return false}
  if(k==='tab'){view=+v;focusTrade='';launchPair='';version='';selected=''}
  if(k==='clear')filter={}
  if(k==='version')version=v
  if(k==='plan'){view=2;selected=v}
- if(k==='backup'){download('Journal-Pro-'+bogotaDate()+'.json',JSON.stringify(records));return false}
+ if(k==='backup'){await read();download('Journal-Pro-'+bogotaDate()+'.json',JSON.stringify(records));return false}
  if(k==='template'){download('MT5.csv',header+'\n');return false}
  if(k==='run'){await save(wrap('run',{cost,results,filter}));return 'Ensayo archivado en Auditoría'}
  })}
  root.onchange=ev=>{let b=ev.target
  if(diary&&busy)return
- if(diary&&b.closest('[data-search]')){diaryFilter[b.name]=b.value;chosen='';draw();return}
+ if(b.closest('[data-search]')){diaryFilter[b.name]=b.value;chosen='';draw();return}
  if(diary&&b.form?.dataset.form==='reflection')keepDraft(b.form)
  if(b.name==='diaryId'){chosen=b.value;draw();return}
  if(b.name==='scope'){diaryFilter={};scope=b.value;launchPair='';selected=version='';filter={};draw()}
@@ -1100,7 +1237,14 @@ async function mount(el,isDiary=false){
  if(f?.dataset.form==='quick'){b.dataset.manual='1';populate(f,['asset','start'].includes(b.name));return}
  if(f?.dataset.form==='plan'&&f.elements.start.value)f.querySelector('output').textContent=risk(Object.fromEntries(new FormData(f))).msg}
  root.onsubmit=ev=>{ev.preventDefault();let f=ev.target;act(()=>submit(f),f)}
- try{await read();draw()}catch(err){root.textContent='Journal · '+err.message}
+ try{
+ await read()
+ await startAuto()
+ if(root!==el)return
+ draw()
+ const sub=document.querySelector?.('#journal-pro .jp-topbar .sub')
+ if(sub)sub.textContent=allRows().filter(t=>t.mtKey&&t.end).length+' cierres MT5 · '+getTrades().length+' manuales · '+currentAccounts().length+' cuentas activas en Journal'
+ }catch(err){el.textContent='Journal · '+err.message}
 }
 return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV,control}
 })()
