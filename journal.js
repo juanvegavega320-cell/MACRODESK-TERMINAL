@@ -413,10 +413,36 @@ function summaryFor(g){
  const remaining=total&&+ref.equity>0?cash(ref.equity-total):null
  return {c,total,net,cost,ref,diff,remaining}
 }
+const noteKey=g=>'md.reconciliation.v1.'+g.key
+function balanceNote(g){
+ try{
+ const item=JSON.parse(localStorage.getItem(noteKey(g)))
+ return item?.currency===g.currency&&typeof item.text==='string'&&Number.isFinite(item.diff)?item:null
+ }catch{return null}
+}
+function documentBalance(g,diff,text){
+ const s=summaryFor(g)
+ check(s.diff!=null&&s.diff!==0&&diff===s.diff,'La diferencia cambió. Actualiza Cuentas y revisa el corte.')
+ check(text.trim()&&text.length<=900,'Escribe una nota de hasta 900 caracteres.')
+ localStorage.setItem(noteKey(g),JSON.stringify({currency:g.currency,diff:s.diff,asof:s.ref.asof,text:text.trim(),date:bogotaDate()}))
+}
+function noteForms(gs){
+ return gs.map(g=>{
+ const s=summaryFor(g)
+ if(s.diff==null||s.diff===0)return ''
+ const label='Nota de conciliación · '+g.account
+ return '<details><summary>'+e(label)+'</summary><p>'+e(g.account+' · '+n(s.diff)+' '+g.currency+' al '+s.ref.asof)+'. Se guarda en este navegador y solo documenta la diferencia. No modifica operaciones, saldos ni estadísticas.</p>'+
+ form('balanceNote','<input type="hidden" name="group" value="'+e(g.key)+'"><input type="hidden" name="diff" value="'+e(s.diff)+'">'+field('memo',label,balanceNote(g)?.text||'','area',true).replace('<textarea','<textarea maxlength="900" rows="4"'),'Guardar nota de conciliación')+'</details>'
+ }).join('')
+}
 function reconciliation(gs){
- const gaps=gs.map(g=>[g,summaryFor(g)]).filter(([,s])=>s.diff!=null&&s.diff!==0)
- const warning=gaps.map(([g,s])=>'<p style="color:#ffbe85">'+e(g.account+' · '+n(s.diff)+' '+g.currency+' por conciliar al '+s.ref.asof+'. Primera ejecución disponible '+g.rows.map(t=>t.start).sort()[0].slice(0,10)+'. Verifica el saldo de apertura y el extracto anterior del bróker. Se conserva la diferencia fuera del rendimiento.')+'</p>').join('')
-
+ const warning=gs.map(g=>{
+ const s=summaryFor(g),note=balanceNote(g)
+ const annotation=note?'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+e(g.account+' · Nota personal del '+note.date+' · Diferencia al '+note.asof+' de '+n(note.diff)+' '+g.currency+' · '+note.text)+'</p>':''
+ if(s.diff==null||s.diff===0)return annotation
+ if(note?.diff===s.diff)return annotation+'<p>Origen anotado por el titular. La diferencia se conserva fuera del rendimiento.</p>'
+ return annotation+'<p style="color:#ffbe85">'+e(g.account+' · '+n(s.diff)+' '+g.currency+' por conciliar al '+s.ref.asof+'. Primera ejecución disponible '+g.rows.map(t=>t.start).sort()[0].slice(0,10)+'. Verifica el saldo de apertura y el extracto anterior del bróker. Se conserva la diferencia fuera del rendimiento.')+'</p>'
+ }).join('')
  return card('Conciliación MT5 · incluye mantenimiento',warning+table('Cuenta|Posiciones|Ejecuciones|Neto|De mantenimiento|Corte portal¹|Balance|Diferencia',gs.map(g=>{
  let s=summaryFor(g)
  return [g.account,g.rows.length,sum(g.rows.map(r=>r.deals.length)),n(s.net),n(s.cost),s.ref.asof||'—',n(s.ref.balance),n(s.diff)]
@@ -431,13 +457,22 @@ async function control(el){
   return [g.account,c.program||'Verificar',c.phase,c.max?c.max+' %':'—',c.pctDaily?c.pctDaily+' %':'—',n(total),n(ref.equity),n(remaining),ref.asof||'—']
  })
  el.innerHTML=card('Control de evaluaciones · USD',table('Cuenta|Programa|Fase|Total|Diario|Umbral total|Equidad al corte|Distancia total al corte|Corte',report)+
- '<p>Datos de referencia del portal. Para supervisión actual usa Investigación → MT5 Bridge. Los umbrales diarios vencen al reinicio. WSF Rapid One Phase exige cuatro días mínimos, objetivo del 10 % y 30 días de inactividad como límite. La referencia de WSF puede ser el umbral efectivo si el portal invalida el diario.</p>')+rapidGuide()+reconciliation(gs)+
+ '<p>Datos de referencia del portal. Para supervisión actual usa Investigación → MT5 Bridge. Los umbrales diarios vencen al reinicio. WSF Rapid One Phase exige cuatro días mínimos, objetivo del 10 % y 30 días de inactividad como límite. La referencia de WSF puede ser el umbral efectivo si el portal invalida el diario.</p>')+rapidGuide()+reconciliation(gs)+noteForms(gs)+
  '<details><summary>Actualizar cortes de los portales · solo en este navegador</summary><p>Una fila por cuenta. Copia el orden indicado. Separa los campos con | y utiliza punto decimal. El reinicio se indica en hora de Bogotá. El saldo y la equidad se conservan como referencia, nunca como lectura en vivo.</p>'+
  '<p>Cuenta | Fecha AAAA-MM-DD | Balance | Equidad | Mínimo diario o efectivo | Reinicio AAAA-MM-DDTHH:mm</p>'+
  form('cuts',field('portalRows','Referencias verificadas',gs.map(g=>{let r=portalData(g.key);return [g.account,r.asof,r.balance,r.equity,r.daily,r.reset].join('|')}).join('\n'),'area').replace('<textarea','<textarea rows="8" style="font:13px monospace"'),'Guardar cortes locales')+'</details><p role="status" id="cut-result"></p>'
  el.onsubmit=async ev=>{
   ev.preventDefault()
   try{
+   if(ev.target.dataset.form==='balanceNote'){
+    const fields=ev.target.elements
+    const g=gs.find(t=>t.key===fields.group.value)
+    check(g,'Vuelve a seleccionar la cuenta.')
+    documentBalance(g,+fields.diff.value,fields.memo.value)
+    await control(el)
+    el.querySelector('#cut-result').textContent='Nota de conciliación guardada · '+g.account
+    return
+   }
    const values=parseCuts(gs,ev.target.elements.portalRows.value)
    for(const [key,r] of values)localStorage.setItem('md.portal.1.'+key,JSON.stringify(r))
    await control(el);el.querySelector('#cut-result').textContent='Cortes guardados · '+values.size
