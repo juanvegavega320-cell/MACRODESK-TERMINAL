@@ -686,7 +686,7 @@ async function folderMT(){
 
 function monitor(){
  let feed=feeds.get(source),d=feed?.data
- let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Al volver, pulsa Reanudar. Chrome puede pedir permiso. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
+ let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p><details><summary>Cómo abrir la ventana negra en Windows</summary><p>Abre el Explorador con Windows + E, entra en Descargas y busca MacroDesk. Haz doble clic en Inicio-MacroDesk.cmd o en MacroDesk-Todas.cmd si ya lo tienes. Ejecuta solo uno y deja la ventana abierta. Con MT5 conectado, comprueba que aparezca «Actualizada» y que avance la hora del archivo de tu cuenta. Si ya lo abriste, puedes volver a la ventana con Alt + Tab.</p></details><p></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Al volver, pulsa Reanudar. Chrome puede pedir permiso. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
  intro+='<div id="mtboard">'+boardMT()+'</div>'
  if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas',(mtDir?btn('Recordar y activar cuentas conocidas','saveAndResume'):'')+'<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
  if(!d)return intro
@@ -838,25 +838,25 @@ function manualLinks(t){
  if(!t.mtKey||!t.start)return []
  const canonical=x=>symbol(x).replace(/^([A-Z]{6})C$/,'$1')
  const accounts=getAccounts()
- return getTrades().filter(m=>m.date===t.start.slice(0,10)&&canonical(m.asset)===canonical(t.asset)&&String(m.side).toLowerCase()===t.side).map(m=>{
+ return getTrades().filter(m=>(m.date===t.start.slice(0,10)||!!t.end&&m.date===t.end.slice(0,10))&&canonical(m.asset)===canonical(t.asset)&&String(m.side).toLowerCase()===t.side).map(m=>{
  const linked=accounts.some(a=>a.name===t.account&&m.accountsUsed?.includes(a.id))
  const prices=+m.entryPrice===+t.entry&&+m.exitPrice===+t.exit
- return {m,linked,prices}
+ return {m,linked,prices,dateBasis:m.date===t.start.slice(0,10)?'Apertura':'Cierre'}
  })
 }
 function compareManual(t){
  const list=manualLinks(t)
  if(!list.length)return ''
- return '<details><summary>Posibles notas del archivo manual · '+list.length+'</summary><p>Comparación por día, instrumento y dirección. Revisa el precio, la hora y la cuenta. No se combinan notas ni importes automáticamente.</p>'+
- list.map(({m,linked,prices})=>'<article><h3>'+e(m.asset+' · '+m.date+' '+(m.timeOpen||'')+' · '+(linked?'Cuenta incluida':'Cuenta por verificar')+' · '+(prices?'Precios iguales':'Precios por verificar'))+'</h3>'+tiles([['Entrada manual',m.entryPrice],['Salida manual',m.exitPrice],['SL manual',m.stopLoss||'—'],['TP manual',m.takeProfit||'—'],['Neto manual',m.pnl]])+'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+e([m.thesis,m.tags,m.notes].filter(Boolean).join('\n'))+'</p></article>').join('')+'</details>'
+ return '<details><summary>Posibles notas del archivo manual · '+list.length+'</summary><p>Comparación por fecha de apertura o cierre, instrumento y dirección. Revisa el precio, la hora y la cuenta. No se combinan notas ni importes automáticamente.</p>'+
+ list.map(({m,linked,prices,dateBasis})=>'<article><h3>'+e(m.asset+' · '+dateBasis+' · '+m.date+' '+(m.timeOpen||'')+' · '+(linked?'Cuenta incluida':'Cuenta por verificar')+' · '+(prices?'Precios iguales':'Precios por verificar'))+'</h3>'+tiles([['Entrada manual',m.entryPrice],['Salida manual',m.exitPrice],['SL manual',m.stopLoss||'—'],['TP manual',m.takeProfit||'—'],['Neto manual',m.pnl]])+'<p style="white-space:pre-wrap;overflow-wrap:anywhere">'+e([m.thesis,m.tags,m.notes].filter(Boolean).join('\n'))+'</p></article>').join('')+'</details>'
 }
 function manualIndex(){
  const rows=allRows().filter(t=>t.mtKey&&t.end).map(t=>({t,links:manualLinks(t)}))
  const matches=getTrades().map(m=>({m,hits:rows.filter(r=>r.links.some(z=>z.m.id===m.id))}))
- return card('Cruce con el archivo manual', '<p>'+matches.filter(x=>x.hits.length).length+' de '+matches.length+' registros tienen al menos una coincidencia por fecha de Bogotá, instrumento y dirección. Cada entrada puede corresponder a varias cuentas. Las coincidencias son orientativas y quedan fuera de las sumas de MT5.</p>'+
+ return card('Cruce con el archivo manual', '<p>'+matches.filter(x=>x.hits.length).length+' de '+matches.length+' registros tienen al menos una coincidencia por fecha de apertura o cierre en Bogotá, instrumento y dirección. Cada entrada puede corresponder a varias cuentas. Las coincidencias son orientativas y quedan fuera de las sumas de MT5.</p>'+
  matches.map(({m,hits})=>'<details><summary>'+e([m.date,m.asset,m.side,hits.length+' posibles'].join(' · '))+'</summary><p>'+e('Manual · '+m.entryPrice+' → '+m.exitPrice+' · Neto '+m.pnl)+'</p>'+hits.map(({t,links})=>{
  const ref=links.find(x=>x.m.id===m.id)
- return '<p>'+btn(t.account+' · '+t.start+' · '+t.entry+' → '+t.exit,'manualTarget',t.id)+e('  '+(ref.linked?'Cuenta incluida':'Revisar cuenta')+' · '+(ref.prices?'Precios iguales':'Revisar precios'))+'</p>'
+ return '<p>'+btn(t.account+' · '+t.start+' · '+t.entry+' → '+t.exit,'manualTarget',t.id)+e('  '+ref.dateBasis+' · '+(ref.linked?'Cuenta incluida':'Revisar cuenta')+' · '+(ref.prices?'Precios iguales':'Revisar precios'))+'</p>'
  }).join('')+'</details>').join(''))
 }
 function data(){
@@ -1125,7 +1125,7 @@ function diaryPage(){
  chosen=x.id
  let last=x.history.findLast(y=>y.kind==='reflection')
  return intro+field('diaryId','Operación o plan · '+rows.length,x.id,rows.map(t=>[t.id,fmt(t)+' · '+t.status+' · '+(t.ticket||t.id.slice(0,6))]))+
- card(x.asset+' · '+x.account+' · '+x.status,tiles([['Entrada',x.entry],['SL inicial',x.sl],['TP inicial',x.tp],['Lotes',x.lots??'—'],['Riesgo inicial',n(x.initialExposure||x.risk)],['Salida',x.exit??'—'],['Neto',n(x.pnl)],['Resultado',Number.isFinite(x.r)?n(x.r)+' R':'—']])+
+ card(x.asset+' · '+x.account+' · '+x.status,tiles([['Entrada',x.entry],['SL inicial',x.sl||'—'],['TP inicial',x.tp||'—'],['Lotes',x.lots??'—'],['Riesgo inicial',n(x.initialExposure||x.risk)],['Salida',x.exit??'—'],['Neto',n(x.pnl)],['Resultado',Number.isFinite(x.r)?n(x.r)+' R':'—']])+
  '<p>'+e(x.start+' → '+(x.end||x.status)+' · '+(x.capture||'Plan')+' · '+(x.riskSource||'Verifica el riesgo inicial'))+'</p>')+
  compareManual(x)+enrichment(x)+card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
  field('category','Clasificación',x.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
