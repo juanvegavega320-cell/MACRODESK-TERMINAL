@@ -424,12 +424,16 @@ function reconciliation(gs,edit=false){
  return '<p>'+e(g.account+' · '+n(s.diff)+' '+g.currency+' · '+s.ref.asof)+(saved?' · Migración identificada por el titular. La diferencia contable conserva su signo y queda fuera del rendimiento.':'')+'</p>'+
  (edit?form('migration','<input type="hidden" name="idx" value="'+i+'"><input type="hidden" name="cut" value="'+e(migrationKey(g,s))+'">',saved?'Quitar marca de migración':'Identificar diferencia como migración'):'')
  }).join('')
- const audit=card('Riesgo inicial · historial MT5',table('Cuenta|Sin R¹|SL y TP en apertura|Faltan niveles|Revisar ejecución',gs.map(g=>{
+ const audit=card('Riesgo inicial · historial MT5',table('Cuenta|Sin R¹|SL y TP|Solo SL|Solo TP|Sin niveles|Revisar ejecución',gs.map(g=>{
  const rows=g.rows.filter(t=>t.category!=='Mantenimiento'&&!Number.isFinite(t.r))
  const valid=rows.filter(t=>t.valid)
- const levels=valid.filter(t=>t.deals[0]?.sl>0&&t.deals[0]?.tp>0)
- return [g.account,rows.length,levels.length,valid.length-levels.length,rows.length-valid.length]
- }))+'<p>¹ Excluye mantenimiento. Los niveles por sí solos no acreditan el riesgo monetario. En Journal, abre la ficha y documenta el importe y su fuente.</p>')
+ const levels=[0,0,0,0]
+ for(const t of valid){
+ const first=t.deals[0]
+ levels[(first?.sl>0?2:0)+(first?.tp>0?1:0)]++
+ }
+ return [g.account,rows.length,...levels.reverse(),rows.length-valid.length]
+ }))+'<p>¹ Niveles registrados en la primera ejecución. Excluye mantenimiento. Los niveles por sí solos no acreditan el riesgo monetario. En Journal, abre la ficha y documenta el importe y su fuente.</p>')
 
  const gaps=gs.map(g=>[g,summaryFor(g)]).filter(([g,s])=>s.diff!=null&&s.diff!==0&&localStorage.getItem(migrationKey(g,s))!=="yes")
  const warning=gaps.map(([g,s])=>'<p style="color:#ffbe85">'+e(g.account+' · '+n(s.diff)+' '+g.currency+' por conciliar al '+s.ref.asof+'. Primera ejecución disponible '+g.rows.map(t=>t.start).sort()[0].slice(0,10)+'. Verifica el saldo de apertura y el extracto anterior del bróker. Se conserva la diferencia fuera del rendimiento.')+'</p>').join('')
@@ -644,12 +648,16 @@ function rapidGuide(){
  return '<details><summary>WSF Rapid · reglas de evaluación y avisos</summary><p>5.000 USD iniciales · objetivo 5.500 · máximo total estático 6 % (saldo o equidad) · mínimo 4 días · 30 días de inactividad. Si el límite diario resulta inferior al mínimo total, prevalece 4.700 USD.</p><p>El drawdown diario es 4 %. La base depende de si había posiciones abiertas al reinicio. Máximo por idea: 50 % del drawdown diario, incluso con varias entradas. Usa la cifra del portal. El mínimo efectivo de 4.700 no sirve para deducir el porcentaje por idea.</p><p>SL en cada posición en los primeros 2 minutos. El monitor señala posiciones sin stop en lecturas recientes. Los datos históricos no demuestran cuándo se añadió. No se ejecutan órdenes. Los totales por instrumento son orientativos y no identifican una idea.</p><a style="color:var(--mint)" href="https://wsfunded.com/en/faq" target="_blank" rel="noopener">Consultar condiciones de Rapid</a></details>'
 }
 
+function closureSummary(d){
+ const closed=d.items.filter(i=>!i.pos&&i.valid&&i.outs.length)
+ return [closed.length,n(cash(sum(closed.map(i=>i.pnl))))]
+}
 function boardMT(){
  const profiles=[...feeds.values()],missing=currentAccounts().filter(a=>!profiles.some(f=>f.account===a.name))
  const rows=profiles.map(f=>{
  let d=f.data,c=limits(f),m=accountMetrics(d,c)
  const msg=m.remaining==null?'Sin plazo':m.remaining<=0?'Verificar ya':m.remaining<=7?'Revisar · '+m.remaining+' d':m.remaining+' d'
- return [f.account,d.login.slice(-4),d.currency,n(m.gap),n(d.balance),n(d.equity),m.stale?'Anterior':'Reciente',new Date(d.stamp-18000000).toISOString().slice(0,19).replace('T',' '),m.last||'—',m.days,m.deadline||'—',msg,n(m.total),dayMargin(d,c,m),m.total==null?'—':m.total<=0?'🔴 Límite':!c.max||c.mode!=='Estático'?'Verificar':m.total<=.1*c.initial*c.max/100?'🔴 ≤10 %':m.total<=.25*c.initial*c.max/100?'🟠 ≤25 %':'Más del 25 %']
+ return [f.account,d.login.slice(-4),d.currency,...closureSummary(d),n(m.gap),n(d.balance),n(d.equity),m.stale?'Anterior':'Reciente',new Date(d.stamp-18000000).toISOString().slice(0,19).replace('T',' '),m.last||'—',m.days,m.deadline||'—',msg,n(m.total),dayMargin(d,c,m),m.total==null?'—':m.total<=0?'🔴 Límite':!c.max||c.mode!=='Estático'?'Verificar':m.total<=.1*c.initial*c.max/100?'🔴 ≤10 %':m.total<=.25*c.initial*c.max/100?'🟠 ≤25 %':'Más del 25 %']
  })
  const warnings=profiles.map(f=>{
  let m=accountMetrics(f.data,limits(f)),notes=[]
@@ -664,7 +672,7 @@ function boardMT(){
  }).join('')
  const fresh=profiles.filter(f=>Math.abs(Date.now()-f.data.stamp)<=60000)
  const help=!profiles.length?'':fresh.length?'<p>Solo se actualizan las cuentas abiertas en terminales conectados. Las demás conservan su última lectura.</p>':'<p style="color:#ffbe85">Ningún archivo actualizado en los últimos 60 segundos. Comprueba que MT5 esté conectado, que MacroDeskBridge aparezca en el gráfico activo y que el sincronizador de Windows muestre «Actualizada». Las distancias se ocultan mientras los datos sean anteriores.</p>'
- return card('Cuentas · supervisión local',help+warnings+table('Cuenta|MT5|Divisa|Δ inicial|Balance|Equidad|Lectura|Último archivo · Bogotá|Última ejecución|Días¹|Revisar hacia|Aviso|Distancia total|Distancia diaria|Margen total restante',rows)+
+ return card('Cuentas · supervisión local',help+warnings+'<p>El neto suma los cierres válidos del archivo, incluidos mantenimiento y costes. Δ inicial compara el balance con el capital inicial e incluye movimientos de saldo. Consulta las migraciones en Cuentas.</p>'+table('Cuenta|MT5|Divisa|Cierres|Neto cierres|Δ inicial|Balance|Equidad|Lectura|Último archivo · Bogotá|Última ejecución|Días¹|Revisar hacia|Aviso|Distancia total|Distancia diaria|Margen total restante',rows)+
  '<p>¹ Desde la actividad confirmada o la última entrada observada, en días de Bogotá. Plazo orientativo de 30 días para Orion y WSF salvo ajuste. Un archivo anterior puede omitir operaciones. Comprueba el portal de la firma antes de asumir una fecha o un límite. ≈ indica una estimación Orion al 5 % desde el saldo reconstruido a las 00:00 UTC, solo sin posiciones que crucen el corte. No cubre ajustes de saldo ni variaciones horarias. El portal prevalece. Las distancias indican cuánto separa la lectura del umbral, sin proyección de costos.</p>'+
  (missing.length?'<p>Sin asociar en esta sesión · '+missing.map(a=>e(a.name)).join(' · ')+'</p>':'')+
  profiles.map(f=>{let m=accountMetrics(f.data,limits(f));return btn((m.remaining!=null&&m.remaining<=7?'⚠ ':'')+f.data.server+' · '+f.data.login.slice(-4),'selectMT',f.data.key)}).join(''))
