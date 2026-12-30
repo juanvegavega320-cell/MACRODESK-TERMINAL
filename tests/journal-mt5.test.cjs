@@ -181,6 +181,8 @@ assert(!lab.manualLinks({...base,entry:1.14})[0].prices)
 assert(!lab.manualLinks({...base,side:'sell'}).length)
 assert(!lab.manualLinks({...base,start:'2026-11-24T09:30'}).length)
 assert(!lab.manualLinks({...base,asset:'AUDUSD'}).length)
+assert.equal(lab.manualLinks({...base,start:'2026-11-22T09:30',end:'2026-11-23T11:40'})[0].dateBasis,'Cierre')
+assert.equal(lab.manualLinks({...base,end:'2026-11-23T11:40'}).length,1)
 assert(lab.manualIndex().includes('Cruce con el archivo manual'))
 global.getTrades=()=>[]
 console.log('OK comparación manual sin combinar cuentas, precios, fechas o direcciones')
