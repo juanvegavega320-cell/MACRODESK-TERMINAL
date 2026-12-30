@@ -551,10 +551,10 @@ async function directoryStore(action,handle){
   t.onabort=()=>reject(t.error)
  })}finally{db.close()}
 }
-async function reconnect(ask=true){
+async function reconnect(){
  const dir=await directoryStore('get')
  check(dir&&dir.name.toLowerCase()==='macrodeskmt5','Primero conecta la carpeta y elige Recordar carpeta.')
- check(await dir.queryPermission({mode:'read'})==='granted'||(ask&&await dir.requestPermission({mode:'read'})==='granted'),'Chrome necesita tu permiso. Pulsa Reanudar carpeta y cuentas en MT5 Bridge.')
+ check(await dir.queryPermission({mode:'read'})==='granted','Pulsa Reanudar carpeta y cuentas y selecciona MacroDeskMT5 en Windows.')
  check(!reading&&!watching,'Detén la lectura actual antes de reanudar.')
  mtDir=dir;await scanMT();watching=true;intervalMT??=setInterval(pollMT,10000)
 }
@@ -710,7 +710,7 @@ async function folderMT(){
 
 function monitor(){
  let feed=feeds.get(source),d=feed?.data
- let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p><details><summary>Cómo abrir la ventana negra en Windows</summary><p>Abre el Explorador con Windows + E, entra en Descargas y busca MacroDesk. Haz doble clic en Inicio-MacroDesk.cmd o en MacroDesk-Todas.cmd si ya lo tienes. Ejecuta solo uno y deja la ventana abierta. Con MT5 conectado, comprueba que aparezca «Actualizada» y que avance la hora del archivo de tu cuenta. Si ya lo abriste, puedes volver a la ventana con Alt + Tab.</p></details><p></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Al volver, pulsa Reanudar. Chrome puede pedir permiso. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
+ let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p><details><summary>Cómo abrir la ventana negra en Windows</summary><p>Abre el Explorador con Windows + E, entra en Descargas y busca MacroDesk. Haz doble clic en Inicio-MacroDesk.cmd o en MacroDesk-Todas.cmd si ya lo tienes. Ejecuta solo uno y deja la ventana abierta. Con MT5 conectado, comprueba que aparezca «Actualizada» y que avance la hora del archivo de tu cuenta. Si ya lo abriste, puedes volver a la ventana con Alt + Tab.</p></details><p></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Si la lectura automática falla, pulsa Reanudar carpeta y cuentas y elige MacroDeskMT5 en el selector de Windows. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
  intro+='<div id="mtboard">'+boardMT()+'</div>'
  if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas',(mtDir?btn('Recordar y activar cuentas conocidas','saveAndResume'):'')+'<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
  if(!d)return intro
@@ -1204,7 +1204,7 @@ async function activateKnown(fromScan=false){
 async function startAuto(){
  if(triedAuto||watching||!autoEnabled())return
  triedAuto=true
- try{await reconnect(false);await activateKnown()}catch(err){startMsg=err.message}
+ try{await reconnect();await activateKnown()}catch(err){startMsg=err.message}
 }
 async function mount(el,isDiary=false){
  diary=isDiary
@@ -1267,8 +1267,24 @@ async function mount(el,isDiary=false){
  return 'Inicio automático activado. '+await activateKnown()
  }
  if(k==='disableAuto'){localStorage.removeItem(autoKey);return 'Inicio automático desactivado. La lectura de esta sesión continúa.'}
- if(k==='reuseFolder')await reconnect()
- if(k==='resumeKnown'||k==='reuseFolder'||k==='saveAndResume'){
+ if(k==='reuseFolder'){
+ const notice=root.querySelector('#md-live')
+ const say=msg=>{if(notice)notice.textContent=msg}
+ check(!watching&&!reading,'Detén la lectura actual antes de reanudar.')
+ say('Selecciona MacroDeskMT5 en la ventana de Windows. Si no la ves, revisa Alt + Tab.')
+ try{
+ await folderMT()
+ if(!feeds.size){watching=false;mtDir=null;clearInterval(intervalMT);intervalMT=null;throw Error(bridgeError||'No se encontraron archivos MD_*.tsv. Selecciona MacroDeskMT5 en tu perfil de Windows.')}
+ const result=await activateKnown()
+ try{await directoryStore('put',mtDir)}catch{return result+' · No se pudo recordar la carpeta.'}
+ return result
+ }catch(err){
+ const msg=err.name==='AbortError'?'Selección cancelada. Vuelve a pulsar Reanudar carpeta y cuentas.':err.name==='NotAllowedError'||err.name==='SecurityError'?'Chrome bloqueó el selector. Revisa los permisos del sitio o usa Elegir archivos MT5.':err.message
+ if(!watching)mtDir=null
+ say(msg);throw Error(msg)
+ }
+ }
+ if(k==='resumeKnown'||k==='saveAndResume'){
  return (k==='saveAndResume'?'Carpeta recordada · ':'')+await activateKnown()
  }
  if(k==='folderMT')return await folderMT()
