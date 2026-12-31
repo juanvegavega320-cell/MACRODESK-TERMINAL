@@ -649,11 +649,12 @@ function voiceUI(box){
  if(!field){valid=false;continue}
  const label=field.closest('label')?.firstChild?.textContent?.trim()||name
  const row=document.createElement('div'),head=document.createElement('b')
- head.textContent=k+' → '+label;row.append(head,v);grid.append(row)
+ head.textContent=k===label?k:k+' → '+label;row.append(head,v);grid.append(row)
  pending.set(field,[(pending.get(field)??field.value).trim(),(k==='Nota'?'':k+': ')+v].filter(Boolean).join('\n'))
  }
  btn('apply').disabled=!valid||!btn('stop').disabled
- el('[data-count]').textContent=(area.value.match(/\S+/g)||[]).length+' palabras · '+pending.size+' campos'
+ const words=(area.value.match(/\S+/g)||[]).length
+ el('[data-count]').textContent=words+(words===1?' palabra':' palabras')+' · '+pending.size+(pending.size===1?' campo':' campos')
  return {area,f,msg,key,pending,btn,el}
 }
 function rememberVoice(box){
