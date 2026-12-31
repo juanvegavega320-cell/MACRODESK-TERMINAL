@@ -593,7 +593,7 @@ async function directoryStore(action,handle){
 async function reconnect(){
  const dir=await directoryStore('get')
  check(dir&&dir.name.toLowerCase()==='macrodeskmt5','Primero conecta la carpeta y elige Recordar carpeta.')
- check(await dir.queryPermission({mode:'read'})==='granted','Pulsa Reanudar carpeta y cuentas y selecciona MacroDeskMT5 en Windows.')
+ check(await dir.queryPermission({mode:'read'})==='granted','Pulsa Autorizar carpeta guardada o selecciona MacroDeskMT5 con Reanudar carpeta y cuentas.')
  check(!reading&&!watching,'Detén la lectura actual antes de reanudar.')
  mtDir=dir;await scanMT();watching=true;intervalMT??=setInterval(pollMT,10000)
 }
@@ -617,11 +617,11 @@ function limits(f){
 function voiceBox(){
  return '<div style="grid-column:1/-1" data-voicebox><b>Dictado · Español (Colombia)</b><p>Di «tesis», «catalizador», «invalidación», «entrada», «gestión», «emoción» o «aprendizaje» antes de cada parte. Puedes escribir también. El navegador puede enviar audio a su servicio de reconocimiento. Evita datos privados.</p><button type="button" data-voice="start">Dictar</button> <button type="button" data-voice="stop" disabled>Detener</button><textarea aria-label="Borrador de voz" rows="3" placeholder="Borrador temporal · revisa antes de incorporar"></textarea><button type="button" data-voice="apply">Organizar y añadir</button> <span role="status"></span></div>'
 }
-function voiceParts(t){
- const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
+function voiceParts(t,weekly=false){
+ const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(pol[ií]tica|datos|horizonte|alternativa|objeci[oó]n|expectativas|posicionamiento|evidencia|fortaleza|tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
  let key='Nota',pos=0
  function add(v){if(v.trim())groups.set(key,[groups.get(key),v.trim()].filter(Boolean).join(' '))}
- for(const m of t.matchAll(re)){add(t.slice(pos,m.index));key=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();pos=m.index+m[0].length}
+ for(const m of t.matchAll(re)){if(!weekly&&/^(pol[ií]tica|datos|horizonte|alternativa|objeci[oó]n|expectativas|posicionamiento|evidencia|fortaleza)$/i.test(m[1]))continue;add(t.slice(pos,m.index));key=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();pos=m.index+m[0].length}
  add(t.slice(pos))
  return [...groups]
 }
@@ -631,19 +631,20 @@ document.addEventListener('click',ev=>{
  const box=b.closest('[data-voicebox]'),f=b.form,area=box.querySelector('textarea'),msg=box.querySelector('span'),[start,stop,apply]=box.querySelectorAll('button')
  if(b.dataset.voice==='stop'){voiceActive?.stop();return}
  if(b.dataset.voice==='apply'){
- const parts=voiceParts(area.value)
+ const parts=voiceParts(area.value,!f)
  if(!parts.length){msg.textContent='Añade texto antes de organizar.';return}
  const pending=new Map()
  for(const [k,v] of parts){
  const tag=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
- const name=f.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
- const field=f.elements.namedItem(name)
+ const name=f?.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f?.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
+ const weekly={Catalizador:'catalyst',Invalidacion:'fragility',Politica:'policy',Datos:'data',Horizonte:'horizon',Alternativa:'alternative',Objecion:'against',Expectativas:'priced',Posicionamiento:'position',Evidencia:'source',Fortaleza:'relative'}
+ const field=f?f.elements.namedItem(name):document.querySelector('[data-bind="study"][data-key="'+(weekly[tag]||'note')+'"]')
  if(!field){msg.textContent='Revisa el formulario.';return}
  pending.set(field,[(pending.get(field)??field.value).trim(),k+': '+v].filter(Boolean).join('\n'))
  }
  for(const [el,v] of pending)if(el.maxLength>=0&&v.length>el.maxLength){msg.textContent='El texto supera el límite. Acorta el borrador.';return}
  for(const [el,v] of pending){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
- area.value='';msg.textContent='Texto añadido. Revisa los campos y guarda la ficha.';return
+ area.value='';msg.textContent=f?'Texto añadido. Revisa los campos y guarda la ficha.':'Borrador actualizado. Revisa la ficha.';return
  }
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!SR){area.focus();msg.textContent='Usa Windows + H en el borrador.';return}
@@ -652,7 +653,7 @@ document.addEventListener('click',ev=>{
  let failed=false
  r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)area.value=(area.value+' '+e.results[i][0].transcript).trim()}
  r.onerror=()=>{failed=true;msg.textContent='Revisa el permiso de micrófono o usa Windows + H.'}
- const watch=setInterval(()=>{if(!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
+ const watch=setInterval(()=>{if(document.hidden||!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
  r.onend=()=>{clearInterval(watch);voiceActive=null;start.disabled=apply.disabled=false;stop.disabled=true;if(!failed)msg.textContent='Revisa el borrador y pulsa Organizar y añadir.'}
  try{r.start();voiceActive=r;start.disabled=apply.disabled=true;stop.disabled=false;msg.textContent='Escuchando…'}catch{r.onerror();r.onend()}
 })
@@ -802,7 +803,7 @@ async function folderMT(){
 
 function monitor(){
  let feed=feeds.get(source),d=feed?.data
- let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p><details><summary>Cómo abrir la ventana negra en Windows</summary><p>Abre el Explorador con Windows + E, entra en Descargas y busca MacroDesk. Haz doble clic en Inicio-MacroDesk.cmd o en MacroDesk-Todas.cmd si ya lo tienes. Ejecuta solo uno y deja la ventana abierta. Con MT5 conectado, comprueba que aparezca «Actualizada» y que avance la hora del archivo de tu cuenta. Si ya lo abriste, puedes volver a la ventana con Alt + Tab.</p></details><p></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Si la lectura automática falla, pulsa Reanudar carpeta y cuentas y elige MacroDeskMT5 en el selector de Windows. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
+ let intro=card('MT5   /   Monitor local','<p id="md-live">'+e(liveLine())+'</p>'+`<p>En el Gigabyte, instala el observador en una sola gráfica por terminal. Ejecuta el sincronizador universal y elige la carpeta MacroDeskMT5 de tu perfil de Windows. Al cambiar de cuenta en MT5 comprueba que el observador siga cargado. Solo se leen los archivos elegidos. No introduzcas credenciales del bróker.</p><p><a href="/MacroDeskBridge.mq5" download style="color:#68dfc5">Descargar observador para MT5</a> · <a href="https://github.com/juanvegavega320-cell/MACRODESK-TERMINAL/blob/main/Inicio-MacroDesk.cmd" target="_blank" rel="noopener" style="color:#68dfc5">Inicio conjunto en Windows</a> (opcional, sustituye MacroDesk-Todas.cmd)</p><details><summary>Cómo abrir la ventana negra en Windows</summary><p>Abre el Explorador con Windows + E, entra en Descargas y busca MacroDesk. Haz doble clic en Inicio-MacroDesk.cmd o en MacroDesk-Todas.cmd si ya lo tienes. Ejecuta solo uno y deja la ventana abierta. Con MT5 conectado, comprueba que aparezca «Actualizada» y que avance la hora del archivo de tu cuenta. Si ya lo abriste, puedes volver a la ventana con Alt + Tab.</p></details><p></p>`+btn('Conectar carpeta MacroDeskMT5','folderMT')+btn('Elegir archivos MT5','pickMT')+btn('Detener lectura','stopMT')+(mtDir?btn('Recordar carpeta en este equipo','rememberFolder'):btn('Autorizar carpeta guardada','grantSaved')+btn('Reanudar carpeta y cuentas','reuseFolder'))+btn('Olvidar carpeta','forgetFolder')+(autoEnabled()?btn('Desactivar inicio automático','disableAuto'):mtDir?btn('Activar al abrir Journal Pro','enableAuto'):'')+'<p>El inicio automático recuerda esta carpeta y activa las cuentas conocidas al abrir Journal Pro si Chrome conserva el permiso de lectura. Detener o pausar desactiva el inicio automático. Las demás cuentas requieren vinculación.</p>'+'<p>Recordar guarda la referencia de lectura en este navegador. Si la lectura automática falla, pulsa Reanudar carpeta y cuentas y elige MacroDeskMT5 en el selector de Windows. Olvidar borra la referencia guardada.</p>'+'<p id="mtstate" role="status">'+e(bridgeError||(watching?'Supervisión de archivos activa. La hora del archivo confirma su actualización.':'La lectura se detiene al cerrar la pestaña.'))+'</p>'+[...feeds].map(([k,f])=>btn(k+' · '+f.account,'selectMT',k)).join(''))
  intro+='<div id="mtboard">'+boardMT()+'</div>'
  if([...feeds.values()].some(f=>!f.active&&f.account!=='Sin vincular'))intro+=card('Cuentas conocidas',(mtDir?btn('Recordar y activar cuentas conocidas','saveAndResume'):'')+'<p>Recupera las asociaciones guardadas en este navegador. Revisa los nombres de arriba. Los cierres previos irán a Histórico, incluidos los que no tienen riesgo confirmado.</p>'+btn('Activar cuentas ya vinculadas','resumeKnown'))
  if(!d)return intro
@@ -1359,6 +1360,16 @@ async function mount(el,isDiary=false){
  return 'Inicio automático activado. '+await activateKnown()
  }
  if(k==='disableAuto'){localStorage.removeItem(autoKey);return 'Inicio automático desactivado. La lectura de esta sesión continúa.'}
+ if(k==='grantSaved'){
+ check(!watching&&!reading,'Ya hay una lectura activa.')
+ const dir=await directoryStore('get')
+ check(dir?.name?.toLowerCase()==='macrodeskmt5'&&dir.requestPermission,'Usa Reanudar carpeta y cuentas para elegir MacroDeskMT5.')
+ let granted=false
+ try{granted=await dir.requestPermission({mode:'read'})==='granted'}catch{}
+ check(granted,'Sin acceso. Usa Reanudar carpeta y cuentas para seleccionar MacroDeskMT5.')
+ await reconnect()
+ return await activateKnown()
+ }
  if(k==='reuseFolder'){
  const notice=root.querySelector('#md-live')
  const say=msg=>{if(notice)notice.textContent=msg}
@@ -1421,6 +1432,6 @@ async function mount(el,isDiary=false){
  topCounts()
  }catch(err){el.textContent='Journal · '+err.message}
 }
-return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV,control}
+return {mount,voiceBox,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV,control}
 })()
 

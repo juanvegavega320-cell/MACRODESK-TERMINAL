@@ -5445,9 +5445,9 @@ function deskWeek(date) {
 function deskBankNotes(code,week){
  const all=week==='all', match=DESK_PUBLIC_NOTES.filter(n=>n[1].split(' ').includes(code))
  const cards=(all?DESK_PUBLIC_NOTES:match).map(([house,assets,date,title,view,q,url])=>
- '<article class="desk-bank"><div><b>'+escapeHtml(house)+'</b><small>'+escapeHtml(date)+'</small></div><div><span class="eyebrow">'+assets+'</span><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(view)+'</p><p>Para contrastar · '+escapeHtml(q)+'</p><div class="md-sources">'+mdSources([{url,title:'Abrir original'}])+'</div></div></article>').join('')
+ '<article class="desk-bank"><div><b>'+escapeHtml(house)+'</b><small>'+escapeHtml(date)+'</small></div><div><span class="eyebrow">'+escapeHtml(assets)+'</span><h3>'+escapeHtml(title)+'</h3><p>'+escapeHtml(view)+'</p><p>Para contrastar · '+escapeHtml(q)+'</p><div class="md-sources">'+mdSources([{url,title:'Abrir original'}])+'</div></div></article>').join('')
  const archive=(mdAsset(code).bankArchive||[]).filter(n=>n.paperV2&&n.sources?.every(bankSource))
- return '<p>Lecturas públicas · selección del 31 dic 2026. Los horizontes largos dan contexto. Escribe tu tesis primero y contrasta después.</p><label class="desk-week">Biblioteca <select id="desk-week"><option value="asset">'+escapeHtml(code)+' · '+match.length+'</option><option value="all" '+(all?'selected':'')+'>Todas las casas</option></select></label>'+
+ return '<p>Lecturas públicas · '+escapeHtml(paperState+' · corte '+paperDate)+'. Los horizontes largos dan contexto. Escribe tu tesis primero y contrasta después.</p><label class="desk-week">Biblioteca <select id="desk-week"><option value="asset">'+escapeHtml(code)+' · '+match.length+'</option><option value="all" '+(all?'selected':'')+'>Todas las casas</option></select></label>'+
  (cards||'<p>Sin informe seleccionado para esta divisa. Abre Todas las casas.</p>')+
  (archive.length?'<details><summary>Consultas guardadas · '+escapeHtml(code)+'</summary>'+archive.map(n=>'<article><b>'+escapeHtml(n.house+' · '+n.date+' · '+n.horizon)+'</b><p>'+escapeHtml(n.thesis)+'</p>'+mdSources(n.sources)+'</article>').join('')+'</details>':'')
 }
@@ -5774,6 +5774,46 @@ function cotTag(code){
   const old=!Number.isFinite(Date.parse(c.date))||Date.now()-Date.parse(c.date)>864000000;
   return `<span class="${old?'warn':''}">${old?'Revisar · ':''}${esc(c.date)}</span>`;
 }
+let paperDate='2026-12-31',paperState='Selección incluida'
+async function refreshPapers(){
+ try{
+ const r=await fetch('./bank-research.json',{cache:'no-store'})
+ if(!r.ok)throw Error()
+ const {asOf,reports}=await r.json()
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(asOf)||asOf<paperDate||!Array.isArray(reports)||!reports.length||reports.length>250||
+ !reports.every(a=>Array.isArray(a)&&a.length===7&&a.every(v=>typeof v==='string'&&v.trim()&&v.length<1600)&&/^[A-Z]{3}( [A-Z]{3})*$/.test(a[1])&&bankSource({url:a[6]})))throw Error()
+ DESK_PUBLIC_NOTES.splice(0,DESK_PUBLIC_NOTES.length,...reports);paperDate=asOf;paperState='Biblioteca consultada'
+ }catch{paperState='Sin actualización · última selección disponible'}
+ if(!STATE)return
+ const archive=byId('desk-bank-archive'),sel=byId('desk-week')
+ if(archive)archive.innerHTML=deskBankNotes(CURRENT_ASSET,sel?.value)
+ const box=byId('daily-review')
+ if(box)box.innerHTML=dailyReview()
+}
+window.addEventListener('load',()=>{refreshPapers();setInterval(refreshPapers,3600000)})
+function reviewKey(c){return 'md.review.1.'+weekID+'.'+c}
+function reviewSnapshot(c){
+ const a=mdAsset(c),d=sheet(c)
+ return {Ficha:JSON.stringify(d),Calendario:JSON.stringify(eventsFor(c)),COT:JSON.stringify(a.cot||null),
+ Bancos:JSON.stringify([DESK_PUBLIC_NOTES.filter(n=>n[1].split(' ').includes(c)),(a.bankArchive||[]).filter(x=>x.paperV2).map(x=>[x.date,x.title])])}
+}
+function dailyReview(){
+ const rows=universe.map(c=>{
+ const d=sheet(c),current=reviewSnapshot(c),events=eventsFor(c)
+ let old;try{old=JSON.parse(localStorage.getItem(reviewKey(c)))}catch{}
+ const changed=old?Object.keys(current).filter(k=>old.data?.[k]!==current[k]):[]
+ const due=events.filter(e=>isPast(e)&&!e.actual).length
+ const today=events.filter(e=>e.when.startsWith(bogotaDate())&&!isPast(e)).length
+ const previous=Object.entries(STATE.weeks||{}).filter(([k,w])=>k<weekID&&w.assets?.[c]?.note).sort(([a],[b])=>b.localeCompare(a))[0]
+ const flags=[due?due+' sin resultado':'',today?today+' hoy':'',...changed,d.needsReview?'Revisar tesis':'',!old?'Primera lectura':''].filter(Boolean)
+ const reason=flags.join(' · ')||'Sin cambios registrados'
+ const noteText=d.note||previous?.[1].assets[c].note||''
+ const priority=due?4:changed.length?3:today?2:!old?1:0
+ return {priority,html:'<tr><td>'+jump(c,'edit',c)+'</td><td class="'+(priority?'warn':'pos')+'">'+esc(reason)+'<br><small>'+esc(old?.when||'Sin control local')+'</small></td><td style="white-space:normal;min-width:180px">'+(noteText?esc((d.note?'':'Histórico '+previous[0]+' · ')+truncate(noteText,115)):'Sin tesis')+'</td><td>'+jump(c,'banks','Bancos')+' '+btn('Visto','dailySeen',c)+'</td></tr>'}
+ }).sort((a,b)=>b.priority-a.priority)
+ return card('Desde tu última revisión',note('Compara la ficha, el calendario registrado, el COT y los informes. Visto guarda un punto de comparación local para esta semana. No valida la tesis ni descarga datos de mercado.')+
+ '<div class="scroller"><table><thead><tr><th>Activo</th><th>Revisar</th><th>Última tesis</th><th>Acciones</th></tr></thead><tbody>'+rows.map(r=>r.html).join('')+'</tbody></table></div>'+note(esc(paperState+' · corte '+paperDate)),btn('Actualizar informes','refreshPapers'))
+}
 function homePage(){
   const list=universe, count=list.filter(reviewed).length, next=list.find(c=>!reviewed(c)),agenda=upcoming(), radar=ranked();
   const cols=['Activo','Sesgo','Convicción','Próximo evento','Corte COT','Ficha'];
@@ -5787,7 +5827,7 @@ function homePage(){
   const pending=eventsFor().filter(e=>isPast(e)&&!e.actual);
   return title('Mesa semanal','Ocho divisas y oro · Horarios de Bogotá'+(weekID!==autoWeek()?' · Semana seleccionada manualmente':''),btn('Preparar con ChatGPT','prompt','all')+btn(count?'Continuar preparación →':'Preparar semana →','page','prep','primary'))+
   `<div class="kpis">${[['Fichas revisadas',count+' / 9','asset'],['Eventos registrados',week().events.length,'agenda'],['Resultados pendientes',pending.length,'agenda'],['Cruces por contrastar',radar.length,'cross']].map(([l,n,p])=>`<button data-action="page" data-val="${p}"><span>${l}</span><b>${n}</b></button>`).join('')}</div>
-  <div class="layout"><div>${card('Mapa de convicción',`<div class="scroller"><table><thead><tr>${cols.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div><div class="line foot"><small>Valoración personal · 1 a 10</small><div class="actions">${jump('WTI')+jump('SPX')}</div></div>`,link('https://www.tradingview.com/heatmap/forex/','Mapa FX'),'matrix')}</div>
+  <div id="daily-review">${dailyReview()}</div><div class="layout"><div>${card('Mapa de convicción',`<div class="scroller"><table><thead><tr>${cols.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div><div class="line foot"><small>Valoración personal · 1 a 10</small><div class="actions">${jump('WTI')+jump('SPX')}</div></div>`,link('https://www.tradingview.com/heatmap/forex/','Mapa FX'),'matrix')}</div>
   <aside>${card('Siguiente paso',`<div class="track"><div style="width:${100*count/9}%"></div></div>`+note(next?'Revisa '+next+' y documenta qué podría cambiar tu lectura.':'Las nueve fichas tienen revisión. Compara el calendario de cada cruce.')+(next?jump(next,'edit','Abrir ficha de '+next):btn('Comparar pares','page','cross')))}
   ${card('Agenda',agenda.length?agenda.slice(0,3).map(eventBrief).join(''):note('Sin eventos próximos cargados. Verifica el calendario antes de evaluar la semana.'),btn('+ Evento','event'))}
   ${card('Radar local',radar.length?radar.slice(0,3).map(r=>pairButton(r)).join(''):note('Revisa ambas fichas para comparar sesgos. Las notas históricas quedan fuera.'),btn('Ver','page','cross'))}</aside></div>`;
@@ -5846,6 +5886,7 @@ function study(c){
   const driver={XAU:'Tipos reales, dólar, demanda y flujos',WTI:'Oferta, inventarios, demanda y OPEP+',SPX:'Beneficios, valoraciones, tipos y amplitud'};
   return `<div class="layout"><div>
     ${archive(c)}
+    ${card('Dictar ficha semanal',(typeof JPResearch!=='undefined'&&JPResearch.voiceBox?JPResearch.voiceBox():note('Recarga la página para activar el dictado.')) + note('Palabras clave adicionales · política, expectativas, datos, fortaleza, posicionamiento, evidencia, objeción, alternativa y horizonte. Al incorporar, la ficha guarda los cambios como borrador. Las secciones sin campo propio se añaden a la narrativa.'))}
     ${card('01   '+(fx?'Política y datos':'Motores del activo'),fields('study',[
       ['policy',fx?'Banco central y tasa oficial':driver[c],fx?'Última decisión, mensaje y qué cambiaría la postura.':'Cambio reciente, mecanismo e impacto.'],
       ['priced','Qué descuenta el mercado','Instrumento, vencimiento, nivel, fecha y cambio de la curva.'],
@@ -6042,6 +6083,13 @@ document.addEventListener('click',async ev=>{
   const hit=ev.target.closest('[data-action]');if(!hit||!STATE)return;
   const {action,val:v}=hit.dataset;
   switch(action){
+    case 'refreshPapers':await refreshPapers();break;
+    case 'dailySeen':
+     if(universe.includes(v))try{
+      localStorage.setItem(reviewKey(v),JSON.stringify({when:bogotaDate()+' '+bogotaTime().slice(0,5),data:reviewSnapshot(v)}))
+      byId('daily-review').innerHTML=dailyReview()
+     }catch{showToast('Sin guardar','Comprueba el almacenamiento del navegador.')}
+     break;
     case 'page':goDesk(v);break;
     case 'open':goDesk('asset',...v.split('|'));break;
     case 'shift':case 'today':case 'week':
@@ -6167,6 +6215,6 @@ function importDialog(){
 
 </script>
 <script src="bridge-core.js"></script>
-<script src="journal-cf9ae1fe.js?v=research-voice-20261231"></script>
+<script src="journal-cf9ae1fe.js?v=weekly-voice-20261231b"></script>
 </body>
 </html>
