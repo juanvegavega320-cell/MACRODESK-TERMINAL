@@ -1,0 +1,59 @@
+{
+  "asOf": "2026-12-31",
+  "reports": [
+    [
+      "ING THINK",
+      "USD EUR",
+      "Dic 2026 · T1–T2 2027",
+      "EUR/USD · El momento del giro",
+      "ING ve presión inicial sobre el euro por tipos reales elevados en EE. UU. Espera una recuperación a partir del segundo trimestre si ceden los temores de inflación.",
+      "¿La curva ya descuenta más subidas de las que espera ING?",
+      "https://think.ing.com/downloads/pdf/article/fx-too-early-to-bet-against-the-dollar#page=1"
+    ],
+    [
+      "MUFG",
+      "JPY USD",
+      "Dic 2026 · 2027",
+      "USD/JPY · Dos fases",
+      "MUFG contempla riesgo alcista hasta marzo por la Fed y la resistencia de EE. UU., seguido de una caída gradual al aumentar las expectativas de recortes.",
+      "¿Se está adelantando el giro de tipos?",
+      "https://www.mufgresearch.com/fx/jpy-monthly-december-2026/"
+    ],
+    [
+      "National Bank of Canada",
+      "CAD USD",
+      "Dic 2026 · S2 2027",
+      "CAD · Convergencia de tasas",
+      "Ve margen para que el CAD se aprecie si la Fed recorta y el Banco de Canadá no la sigue.",
+      "¿Se estrecha el diferencial? El PDF se sustituye cada mes. Comprueba la edición.",
+      "https://www.nbc.ca/content/dam/bnc/taux-analyses/analyse-eco/mensuel/forex.pdf#page=1"
+    ],
+    [
+      "Scotiabank",
+      "USD",
+      "17 dic 2026 · 2027–28",
+      "USD · Un giro más tardío",
+      "Sitúa los recortes de la Fed en 2028. Una desaceleración más temprana en EE. UU. podría adelantar la debilidad del dólar.",
+      "Contrasta el calendario con National Bank.",
+      "https://www.scotiabank.com/content/dam/scotiabank/sub-brands/scotiabank-economics/english/documents/foreign-exchange-outlook/fxoutlookDecember2026.pdf#page=1"
+    ],
+    [
+      "UBS",
+      "GBP CHF",
+      "Nov 2026 · 2027",
+      "GBP y CHF · Carry",
+      "UBS favorece la libra por rendimiento y contempla usar el franco como moneda de financiación de forma selectiva.",
+      "¿Sigue contenida la volatilidad? No implica una recomendación específica de GBP/CHF.",
+      "https://www.ubs.com/global/en/wealthmanagement/insights/chief-investment-office/year-ahead/top-investment-ideas/_jcr_content.458610337.file/PS9jb250ZW50L2RhbS9pbXBvcnRlZC9jaW9yZXNlYXJjaC9wZGYvNDAvMjUvMjcvNi80MDI1Mjc2L2VuLzQwMjUyNzYucGRm/4025276.pdf#page=1"
+    ],
+    [
+      "Goldman Sachs",
+      "USD JPY EUR CNY",
+      "Perspectivas 2027 · Transcripción",
+      "USD · Debilidad moderada",
+      "Sus estrategas ven margen para una caída moderada del dólar, especialmente frente al yen y al yuan. Consideran al euro una posible moneda de financiación a corto plazo.",
+      "¿El ciclo de tasas japonés apoya ya al yen?",
+      "https://www.goldmansachs.com/pdfs/insights/goldman-sachs-exchanges/steady-global-economic-growth-in-2027-outlook-but-risks-tilted-to-downside/transcript.pdf#page=23"
+    ]
+  ]
+}
