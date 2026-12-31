@@ -262,7 +262,7 @@ function flowReport(a){
 function macro(){
  let a=theses().reverse(),v=a.find(x=>x.id===version)||{},code=v.code||'USD',d=sheet(code)
  return card(v.id?'Nueva versión · se conserva el original':'Nueva tesis · '+weekID,form('macro',
- field('code','Divisa',code,universe)+field('asset','Par de evaluación',v.asset||'EURUSD','text',true)+field('side','Pronóstico sobre el par',v.side,[['buy','Sube'],['sell','Baja']])+field('model','Modelo',v.model,models)+dt('start','Inicio en Bogotá')+field('h','Horizonte en horas',v.h||120,[4,24,48,72,120])+field('confidence','Confianza',v.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('thesis','Fundamento',v.thesis||getNote(code),'area',true)+voiceBox()+flowFields()+field('news','Catalizador',v.news||d.catalyst)+field('invalid','Invalidación',v.invalid||d.fragility,'area',true)+['Consenso','Mi expectativa','Ya descontado','Alternativa','Política','Inflación','Empleo','Crecimiento','Rendimientos','COT'].map((l,i)=>field('m'+i,l,v['m'+i])).join(''),'Fijar pronóstico'))+
+ field('code','Divisa',code,universe)+field('asset','Par de evaluación',v.asset||'EURUSD','text',true)+field('side','Pronóstico sobre el par',v.side,[['buy','Sube'],['sell','Baja']])+field('model','Modelo',v.model,models)+dt('start','Inicio en Bogotá')+field('h','Horizonte en horas',v.h||120,[4,24,48,72,120])+field('confidence','Confianza',v.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('thesis','Fundamento',v.thesis||getNote(code),'area',true)+voiceBox('macro',scope+'-'+(version||'new'))+flowFields()+field('news','Catalizador',v.news||d.catalyst)+field('invalid','Invalidación',v.invalid||d.fragility,'area',true)+['Consenso','Mi expectativa','Ya descontado','Alternativa','Política','Inflación','Empleo','Crecimiento','Rendimientos','COT'].map((l,i)=>field('m'+i,l,v['m'+i])).join(''),'Fijar pronóstico'))+
  flowReport(a)+card('Retorno a favor del pronóstico · %',`<p>Precios de apertura M5 importados. Las celdas vacías requieren una vela en ambos extremos. Las versiones y los registros retrospectivos se separan del acierto prospectivo.</p>`+table('Par|Inicio|Dirección|4 h|24 h|48 h|72 h|120 h|Registro',a.map(p=>[p.asset,p.start,p.side,...[4,24,48,72,120].map(h=>n(measure(p,h))),p.parent?'Revisión':p.retro?'Retrospectivo':'Inicial']))+
  table('Convicción|Evaluables|Acierto %',group(a.filter(x=>!x.parent&&!x.retro&&measure(x,+x.h)!=null),'confidence').map(([k,g])=>[k,g.length,n(100*g.filter(x=>measure(x,+x.h)>0).length/g.length)])))+
  a.map(p=>card(p.asset+' · '+p.start+' · '+p.confidence+'/10',`<p>${e(p.thesis)} · Invalidación — ${e(p.invalid)}</p>${btn('Revisar tesis','version',p.id)}${btn('Crear plan','plan',p.id)}`+detail(p))).join('')
@@ -273,7 +273,7 @@ function planner(){
  let t=theses().find(x=>x.id===selected)||{},a=currentAccounts()[0],align=['','Neutral','Confirma','Contradice']
  return btn('Usar registro rápido','tab',9)+card('01   /   Tesis, cuenta y exposición',`<p>Manual de flujos v2 · Calculadora anterior con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
  form('plan',field('link','Tesis',t.id,[['','Independiente'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+field('account','Cuenta · una moneda',scope==='Real'?'':scope==='Forward'?'Demo':'Histórico','text',true)+field('idea','Idea compartida entre pares',t.origin||t.parent||t.id||'','text',true)+num('base','Saldo inicial semanal','')+num('monthBase','Saldo inicial mensual','')+num('pct','Riesgo %',.25)+field('asset','Símbolo',t.asset||'EURUSD','text',true)+field('side','Dirección',t.side,['buy','sell'])+dt('start','Inicio previsto')+dt('until','Fin del escenario',shift(now(),24))+field('eventAt','Cierre previo al dato','', 'datetime-local')+num('atr','ATR en precio · opcional','',false)+field('model','Modelo',t.model,['',...models])+field('confidence','Convicción',t.confidence||'',['',1,2,3,4,5,6,7,8,9,10])+field('news','Catalizador',t.news)+
- '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',['',...types])+field('tf','Marco','',['','M1','M3','M5','M15','M30','H1'])+field('session','Sesión','',['','Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['','Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+voiceBox()+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
+ '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',['',...types])+field('tf','Marco','',['','M1','M3','M5','M15','M30','H1'])+field('session','Sesión','',['','Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['','Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+voiceBox('plan',scope+'-'+(selected||'new'))+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
  '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['','Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['','Planificada','Espontánea'])+field('manual','Manual','2.0')+photo,'Guardar plan'))
 }
 function excursions(x){
@@ -614,8 +614,16 @@ function limits(f){
  return out
 }
 
-function voiceBox(){
- return '<div style="grid-column:1/-1" data-voicebox><b>Dictado · Español (Colombia)</b><p>Di «tesis», «catalizador», «invalidación», «entrada», «gestión», «emoción» o «aprendizaje» antes de cada parte. Puedes escribir también. El navegador puede enviar audio a su servicio de reconocimiento. Evita datos privados.</p><button type="button" data-voice="start">Dictar</button> <button type="button" data-voice="stop" disabled>Detener</button><textarea aria-label="Borrador de voz" rows="3" placeholder="Borrador temporal · revisa antes de incorporar"></textarea><button type="button" data-voice="apply">Organizar y añadir</button> <span role="status"></span></div>'
+function voiceBox(mode='weekly',id=''){
+ const tags=mode==='weekly'?'Tesis Catalizador Invalidación Política Expectativas Datos Fortaleza Evidencia Posicionamiento Objeción Alternativa Horizonte':mode==='macro'?'Tesis Catalizador Invalidación':mode==='plan'?'Entrada Gestión Invalidación':'Tesis Entrada Gestión Salida Emoción Error Aprendizaje'
+ const key='md.voice.3.'+[mode,weekID,id].join('.')
+ let saved=''
+ try{saved=sessionStorage.getItem(key)||''}catch{}
+ const btnV=(a,l,p='')=>'<button type="button" data-voice="'+a+'" '+p+'>'+l+'</button>'
+ return '<div class="mdv" data-voicebox data-key-voice="'+e(key)+'"><div class="vr"><i class="vlight"></i><div class="vtag">VOZ · ES-CO</div><time>00:00</time>'+
+ btnV('start','<svg width="15" height="18" viewBox="0 0 16 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="1" width="6" height="11" rx="3"/><path d="M2 8a6 6 0 0 0 12 0M8 14v5M5 19h6"/></svg>Dictar')+btnV('stop','Detener','disabled hidden')+
+ '</div><div class="vf">Di o pulsa un título para cambiar de sección. Puedes corregir el texto antes de añadirlo.</div><div class="vr">'+tags.split(' ').map(t=>btnV('tag',t)).join('')+'</div>'+
+ '<textarea aria-label="Borrador de voz" rows="3" placeholder="Tesis, veo… Catalizador, espero… Invalidación, cambiaría mi lectura si…"></textarea><div class="partial"></div><div class="vr"><label><input type="checkbox" data-free> Texto libre</label><div class="vf" data-count>0 palabras</div>'+btnV('recover','Recuperar borrador',saved?'':'hidden')+'</div><div class="vgrid"></div><div class="vr">'+btnV('apply','Organizar y añadir','disabled')+btnV('undo','Deshacer','hidden')+'</div><div role="status">'+(saved?'Hay un borrador de esta pestaña. Comprueba el destino al recuperarlo.':'')+'</div><details><summary>Privacidad y ayuda</summary>El navegador puede procesar audio fuera del equipo. Evita datos privados. El borrador de texto se guarda en esta pestaña hasta añadirlo o vaciarlo. Si falla el micrófono, usa Windows + H en el cuadro. Texto libre conserva tus frases sin separar secciones.</details></div>'
 }
 function voiceParts(t,weekly=false){
  const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(pol[ií]tica|datos|horizonte|alternativa|objeci[oó]n|expectativas|posicionamiento|evidencia|fortaleza|tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
@@ -626,41 +634,99 @@ function voiceParts(t,weekly=false){
  return [...groups]
 }
 let voiceActive
-document.addEventListener('click',ev=>{
- const b=ev.target.closest('button[data-voice]');if(!b)return
- const box=b.closest('[data-voicebox]'),f=b.form,area=box.querySelector('textarea'),msg=box.querySelector('span'),[start,stop,apply]=box.querySelectorAll('button')
- if(b.dataset.voice==='stop'){voiceActive?.stop();return}
- if(b.dataset.voice==='apply'){
- const parts=voiceParts(area.value,!f)
- if(!parts.length){msg.textContent='Añade texto antes de organizar.';return}
- const pending=new Map()
+function voiceUI(box){
+ const el=q=>box.querySelector(q),btn=k=>el('[data-voice="'+k+'"]')
+ const area=el('textarea'),f=area.form,msg=el('[role=status]'),key=box.dataset.keyVoice
+ const pending=new Map(),grid=el('.vgrid')
+ const parts=el('[data-free]').checked?(area.value.trim()?[['Nota',area.value.trim()]]:[]):voiceParts(area.value,!f)
+ let valid=!!parts.length
+ grid.replaceChildren()
  for(const [k,v] of parts){
  const tag=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
  const name=f?.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f?.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
  const weekly={Catalizador:'catalyst',Invalidacion:'fragility',Politica:'policy',Datos:'data',Horizonte:'horizon',Alternativa:'alternative',Objecion:'against',Expectativas:'priced',Posicionamiento:'position',Evidencia:'source',Fortaleza:'relative'}
  const field=f?f.elements.namedItem(name):document.querySelector('[data-bind="study"][data-key="'+(weekly[tag]||'note')+'"]')
- if(!field){msg.textContent='Revisa el formulario.';return}
- pending.set(field,[(pending.get(field)??field.value).trim(),k+': '+v].filter(Boolean).join('\n'))
+ if(!field){valid=false;continue}
+ const label=field.closest('label')?.firstChild?.textContent?.trim()||name
+ const row=document.createElement('div'),head=document.createElement('b')
+ head.textContent=k+' → '+label;row.append(head,v);grid.append(row)
+ pending.set(field,[(pending.get(field)??field.value).trim(),(k==='Nota'?'':k+': ')+v].filter(Boolean).join('\n'))
  }
- for(const [el,v] of pending)if(el.maxLength>=0&&v.length>el.maxLength){msg.textContent='El texto supera el límite. Acorta el borrador.';return}
- for(const [el,v] of pending){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
- area.value='';msg.textContent=f?'Texto añadido. Revisa los campos y guarda la ficha.':'Borrador actualizado. Revisa la ficha.';return
+ btn('apply').disabled=!valid||!btn('stop').disabled
+ el('[data-count]').textContent=(area.value.match(/\S+/g)||[]).length+' palabras · '+pending.size+' campos'
+ return {area,f,msg,key,pending,btn,el}
+}
+function rememberVoice(box){
+ const {area,key,msg,btn}=voiceUI(box)
+ try{if(area.value.trim())sessionStorage.setItem(key,area.value);else sessionStorage.removeItem(key);btn('recover').hidden=true}catch{msg.textContent='Sin almacenamiento temporal. Conserva una copia.'}
+}
+document.addEventListener('input',ev=>{
+ const box=ev.target.closest('[data-voicebox]')
+ if(!box)return
+ if(ev.target.matches('textarea'))rememberVoice(box);else voiceUI(box)
+})
+function setVoiceField(el,value){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}))}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('button[data-voice]');if(!b)return
+ const box=b.closest('[data-voicebox]'),action=b.dataset.voice
+ const {area,f,msg,key,pending,btn,el}=voiceUI(box)
+ const start=btn('start'),stop=btn('stop')
+ if(action==='stop'){voiceActive?.stop();return}
+ if(action==='recover'){
+ try{area.value=sessionStorage.getItem(key)||''}catch{}
+ rememberVoice(box);msg.textContent='Revisa el texto y el destino.';return
+ }
+ if(action==='tag'){
+ area.setRangeText((area.selectionStart?'\n':'')+b.textContent+': ',area.selectionStart,area.selectionStart,'end')
+ rememberVoice(box);area.focus();return
+ }
+ if(action==='undo'){
+ const last=box.lastVoice
+ if(!last||last.rows.some(([el,before,after])=>el.value!==after)){msg.textContent='El destino cambió. Conservé tus ediciones.';return}
+ for(const [el,before] of last.rows)setVoiceField(el,before)
+ area.value=[last.text,area.value].filter(Boolean).join('\n');el('[data-free]').checked=last.free
+ box.lastVoice=null;b.hidden=true;rememberVoice(box);msg.textContent='Se restauraron los campos y el borrador.';return
+ }
+ if(action==='apply'){
+ if(!pending.size||btn('apply').disabled)return
+ for(const [field,v] of pending)if(field.maxLength>=0&&v.length>field.maxLength){msg.textContent='El texto supera el límite. Acorta el borrador.';return}
+ box.lastVoice={text:area.value,free:el('[data-free]').checked,rows:[...pending].map(([field,v])=>[field,field.value,v])}
+ for(const [field,v] of pending)setVoiceField(field,v)
+ btn('undo').hidden=false;area.value='';rememberVoice(box)
+ msg.textContent=f?'Texto añadido. Revisa los campos y guarda la ficha.':'Ficha actualizada como borrador.';return
  }
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!SR){area.focus();msg.textContent='Usa Windows + H en el borrador.';return}
- if(voiceActive)return
- const r=new SR();r.lang='es-CO';r.continuous=true;r.interimResults=false
- let failed=false
- r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)area.value=(area.value+' '+e.results[i][0].transcript).trim()}
- r.onerror=()=>{failed=true;msg.textContent='Revisa el permiso de micrófono o usa Windows + H.'}
- const watch=setInterval(()=>{if(document.hidden||!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
- r.onend=()=>{clearInterval(watch);voiceActive=null;start.disabled=apply.disabled=false;stop.disabled=true;if(!failed)msg.textContent='Revisa el borrador y pulsa Organizar y añadir.'}
- try{r.start();voiceActive=r;start.disabled=apply.disabled=true;stop.disabled=false;msg.textContent='Escuchando…'}catch{r.onerror();r.onend()}
+ if(voiceActive){msg.textContent='Detén el otro dictado antes de continuar.';return}
+ const r=new SR();r.lang='es-CO';r.continuous=true;r.interimResults=true
+ let failed=false,started=Date.now()
+ function recording(on){
+ start.hidden=on;stop.hidden=stop.disabled=!on;box.classList.toggle('active',on)
+ btn('recover').disabled=btn('undo').disabled=on;voiceUI(box)
+ }
+ r.onstart=()=>{started=Date.now();msg.textContent='Escuchando…'}
+ r.onresult=ev=>{
+ let interim=''
+ for(let i=ev.resultIndex;i<ev.results.length;i++){
+ const part=ev.results[i]
+ if(part.isFinal){area.value=(area.value+' '+part[0].transcript).trim();rememberVoice(box)}
+ else interim+=part[0].transcript
+ }
+ el('.partial').textContent=interim
+ }
+ r.onerror=err=>{failed=true;msg.textContent=({'not-allowed':'Permite el micrófono en Chrome.','no-speech':'No se detectó voz. Prueba de nuevo.','network':'Falló el reconocimiento en línea.','audio-capture':'Comprueba el micrófono seleccionado.'}[err.error]||'Dictado interrumpido.')+' También puedes usar Windows + H.'}
+ const watch=setInterval(()=>{
+ if(document.hidden||!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort();return}
+ const seconds=Math.floor((Date.now()-started)/1000)
+ el('time').textContent=[Math.floor(seconds/60),seconds%60].map(v=>String(v).padStart(2,'0')).join(':')
+ },350)
+ r.onend=()=>{clearInterval(watch);voiceActive=null;recording(false);el('.partial').textContent='';if(!failed)msg.textContent='Revisa la vista previa y pulsa Organizar y añadir.'}
+ try{voiceActive=r;recording(true);msg.textContent='Conectando micrófono…';r.start()}catch{r.onerror({});r.onend()}
 })
 document.addEventListener('submit',ev=>{
  const box=ev.target.querySelector('[data-voicebox]')
  if(box&&(!box.querySelector('[data-voice="stop"]').disabled||box.querySelector('textarea').value.trim())){
- ev.preventDefault();ev.stopImmediatePropagation();box.querySelector('span').textContent='Detén el dictado y añade o borra el borrador antes de guardar.';box.scrollIntoView({block:'center'})
+ ev.preventDefault();ev.stopImmediatePropagation();box.querySelector('[role=status]').textContent='Detén el dictado y añade o borra el borrador antes de guardar.';box.scrollIntoView({block:'center'})
  }
 },true)
 function noteTools(){
@@ -927,7 +993,7 @@ async function pollMT(){
  f.modified=file.lastModified
  }catch(err){errors.push(err.message)}
  }
- if($('md-live'))$('md-live').textContent=liveLine()
+ if($('md-live')){$('md-live').textContent=liveLine();$('md-live').dataset.old=/sin lectura/i.test(liveLine())?'1':'0'}
  if(!diary&&view===10&&$('mtboard'))$('mtboard').innerHTML=boardMT()
  if(!diary&&view===10&&$('mtlive')&&feeds.has(source)){
  $('mtlive').innerHTML=mtLive(feeds.get(source).data)
@@ -985,10 +1051,14 @@ function data(){
 function historicalCount(){
  return records.filter(r=>r.scope==='Histórico'&&r.kind==='plan').length+archiveRows().filter(r=>r.scope==='Histórico').length
 }
+function lastCapture(active){
+ const latest=Math.max(...active.map(f=>Number(f.data.stamp)).filter(Number.isFinite))
+ return Number.isFinite(latest)?'Última captura del grupo · '+new Date(latest).toLocaleString('es-CO',{timeZone:'America/Bogota'})+' Bogotá.':'Sin fecha de captura.'
+}
 function liveLine(){
  const list=[...feeds.values()],active=list.filter(f=>f.active)
  const fresh=active.filter(f=>Math.abs(Date.now()-f.data.stamp)<=60000)
- return (startMsg?startMsg+' · ':'')+(!watching?'MT5 sin lectura en esta pestaña · datos guardados':(active.length+' de '+list.length+' cuentas con registro activo · '+(fresh.length?'lectura reciente de '+fresh.map(f=>f.account).join(', '):'sin lectura reciente')))
+ return (startMsg?startMsg+' · ':'')+(!watching?'MT5 sin lectura en esta pestaña · datos guardados':(active.length+' de '+list.length+' cuentas con registro activo · '+(fresh.length?'lectura reciente de '+fresh.map(f=>f.account).join(', '):'Sin lecturas en el último minuto. '+lastCapture(active)+' Verifica el sincronizador y MT5 en Windows.')))
 }
 function sharedPanel(){
  const list=diaryRows(),all=list.filter(t=>t.status==='Cerrada')
@@ -1247,7 +1317,7 @@ function diaryPage(){
  compareManual(x)+enrichment(x)+card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
  field('category','Clasificación',x.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
  '<label style="grid-column:1/-1">Tesis, decisiones y aprendizaje<textarea name="note" required maxlength="15000" rows="5" placeholder="¿Qué vi? ¿Qué hice? ¿Qué repetiría o cambiaría?"></textarea></label>'+
- photo+voiceBox(),'Guardar reflexión')+
+ photo+voiceBox('reflection',scope+'-'+x.id),'Guardar reflexión')+
  noteTools()+'<p>Se conserva el borrador de texto en esta pestaña. Adjunta la captura antes de guardar. Mantenimiento queda fuera de las estadísticas de Investigación.</p>')+reflections(x)
 }
 function connectDiary(){
