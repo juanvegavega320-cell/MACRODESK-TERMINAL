@@ -617,11 +617,11 @@ function limits(f){
 function voiceBox(){
  return '<div style="grid-column:1/-1" data-voicebox><b>Dictado · Español (Colombia)</b><p>Di «tesis», «catalizador», «invalidación», «entrada», «gestión», «emoción» o «aprendizaje» antes de cada parte. Puedes escribir también. El navegador puede enviar audio a su servicio de reconocimiento. Evita datos privados.</p><button type="button" data-voice="start">Dictar</button> <button type="button" data-voice="stop" disabled>Detener</button><textarea aria-label="Borrador de voz" rows="3" placeholder="Borrador temporal · revisa antes de incorporar"></textarea><button type="button" data-voice="apply">Organizar y añadir</button> <span role="status"></span></div>'
 }
-function voiceParts(t){
- const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
+function voiceParts(t,weekly=false){
+ const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(pol[ií]tica|datos|horizonte|alternativa|objeci[oó]n|expectativas|posicionamiento|evidencia|fortaleza|tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
  let key='Nota',pos=0
  function add(v){if(v.trim())groups.set(key,[groups.get(key),v.trim()].filter(Boolean).join(' '))}
- for(const m of t.matchAll(re)){add(t.slice(pos,m.index));key=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();pos=m.index+m[0].length}
+ for(const m of t.matchAll(re)){if(!weekly&&/^(pol[ií]tica|datos|horizonte|alternativa|objeci[oó]n|expectativas|posicionamiento|evidencia|fortaleza)$/i.test(m[1]))continue;add(t.slice(pos,m.index));key=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();pos=m.index+m[0].length}
  add(t.slice(pos))
  return [...groups]
 }
@@ -631,19 +631,20 @@ document.addEventListener('click',ev=>{
  const box=b.closest('[data-voicebox]'),f=b.form,area=box.querySelector('textarea'),msg=box.querySelector('span'),[start,stop,apply]=box.querySelectorAll('button')
  if(b.dataset.voice==='stop'){voiceActive?.stop();return}
  if(b.dataset.voice==='apply'){
- const parts=voiceParts(area.value)
+ const parts=voiceParts(area.value,!f)
  if(!parts.length){msg.textContent='Añade texto antes de organizar.';return}
  const pending=new Map()
  for(const [k,v] of parts){
  const tag=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
- const name=f.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
- const field=f.elements.namedItem(name)
+ const name=f?.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f?.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
+ const weekly={Catalizador:'catalyst',Invalidacion:'fragility',Politica:'policy',Datos:'data',Horizonte:'horizon',Alternativa:'alternative',Objecion:'against',Expectativas:'priced',Posicionamiento:'position',Evidencia:'source',Fortaleza:'relative'}
+ const field=f?f.elements.namedItem(name):document.querySelector('[data-bind="study"][data-key="'+(weekly[tag]||'note')+'"]')
  if(!field){msg.textContent='Revisa el formulario.';return}
  pending.set(field,[(pending.get(field)??field.value).trim(),k+': '+v].filter(Boolean).join('\n'))
  }
  for(const [el,v] of pending)if(el.maxLength>=0&&v.length>el.maxLength){msg.textContent='El texto supera el límite. Acorta el borrador.';return}
  for(const [el,v] of pending){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
- area.value='';msg.textContent='Texto añadido. Revisa los campos y guarda la ficha.';return
+ area.value='';msg.textContent=f?'Texto añadido. Revisa los campos y guarda la ficha.':'Borrador actualizado. Revisa la ficha.';return
  }
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!SR){area.focus();msg.textContent='Usa Windows + H en el borrador.';return}
@@ -652,7 +653,7 @@ document.addEventListener('click',ev=>{
  let failed=false
  r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)area.value=(area.value+' '+e.results[i][0].transcript).trim()}
  r.onerror=()=>{failed=true;msg.textContent='Revisa el permiso de micrófono o usa Windows + H.'}
- const watch=setInterval(()=>{if(!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
+ const watch=setInterval(()=>{if(document.hidden||!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
  r.onend=()=>{clearInterval(watch);voiceActive=null;start.disabled=apply.disabled=false;stop.disabled=true;if(!failed)msg.textContent='Revisa el borrador y pulsa Organizar y añadir.'}
  try{r.start();voiceActive=r;start.disabled=apply.disabled=true;stop.disabled=false;msg.textContent='Escuchando…'}catch{r.onerror();r.onend()}
 })
@@ -1421,6 +1422,6 @@ async function mount(el,isDiary=false){
  topCounts()
  }catch(err){el.textContent='Journal · '+err.message}
 }
-return {mount,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV,control}
+return {mount,voiceBox,fromPair(pair){launchPair=symbol(pair);view=9;selected=''},metrics,combinedCSV,control}
 })()
 
