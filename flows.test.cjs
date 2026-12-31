@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('fs')
+const src=fs.readFileSync('journal-cf9ae1fe.js','utf8')
+const scope='Forward',prices={},now=()=>'2099-01-01T18:00',card=(k,b)=>b,table=(h,r)=>JSON.stringify(r),check=x=>assert(x)
+const {prepareFlow,flowReport}=new Function('scope','prices','now','card','table','check',[...src.split('\n').slice(2,4),src.split('\n').find(x=>x.startsWith('const dir=')),src.slice(src.indexOf('function flowFields'),src.indexOf('function macro()')),'return {prepareFlow,flowReport}'].join('\n'))(scope,prices,now,card,table,check)
+const p={asset:'EURUSD',code:'USD',side:'sell',otherPair:'USD/JPY',choice:'Descartar',rival:'test',conflict:'Sí',start:'2099-01-01T08:00',at:'2099-01-01T12:59:00Z',h:4}
+prepareFlow(p)
+assert.equal(p.otherSide,'buy')
+for(const otherPair of ['EURUSD','USDEUR','EURGBP'])assert.throws(()=>prepareFlow({...p,otherPair}))
+const bars=o=>[{t:p.start,o:100},{t:'2099-01-01T12:00',o}]
+prices.EURUSD=bars(98)
+assert.match(flowReport([p]),/0 de 1/)
+prices.USDJPY=bars(101)
+const report=flowReport([p,{...p,retro:true},{...p,parent:'v'}])
+assert.match(report,/1 de 1/)
+assert.match(report,/2.00","USDJPY buy","1.00","1.00/)
+console.log('OK')

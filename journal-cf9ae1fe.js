@@ -224,11 +224,46 @@ function measure(p,h){
  if(!x||!y||x.t>shift(p.start,5/60)||y.t>shift(t,5/60))return null
  return 100*dir(p)*(y.o/x.o-1)
 }
+function flowFields(){
+ return '<h3>Flujos v2 · Comparación opcional</h3><p>Marca antes del inicio si la otra moneda tiene un catalizador que se opone a tu tesis. Usa dos cruces de la misma divisa. La dirección alternativa se ajusta automáticamente.</p>'+
+ field('conflict','Conflicto en el par principal','',[['','Sin prueba'],'Sí','No'])+
+ field('otherPair','Cruce alternativo · ej. USDJPY')+field('rival','Evidencia a favor o en contra del conflicto')+
+ field('choice','Decisión inicial','',['','Considerar','Descartar'])
+}
+function prepareFlow(p){
+ if(!p.conflict&&!p.otherPair.trim()&&!p.rival.trim()&&!p.choice)return
+ p.otherPair=symbol(p.otherPair)
+ check(['Sí','No'].includes(p.conflict)&&p.rival.trim()&&p.choice,'Completa conflicto, evidencia y decisión.')
+ const sign=a=>/^[A-Z]{6}$/.test(a)&&a.slice(0,3)!==a.slice(3)?a.slice(0,3)===p.code?1:a.slice(3)===p.code?-1:0:0
+ check(sign(p.asset)*sign(p.otherPair)&&p.asset!==p.otherPair&&p.asset!==p.otherPair.slice(3)+p.otherPair.slice(0,3),'Usa dos cruces distintos de la divisa elegida, sin sufijos.')
+ check(Date.parse(p.start+'-05:00')>Date.now(),'Elige un inicio futuro para la comparación.')
+ check(/:(00|[0-5][05])$/.test(p.start),'Alinea el inicio a una vela M5.')
+ p.otherSide=sign(p.asset)*sign(p.otherPair)*dir(p)>0?'buy':'sell'
+ p.flowVersion=2
+}
+function flowReport(a){
+ const rows=a.filter(p=>p.flowVersion===2&&!p.parent&&!p.retro&&scope!=='Histórico'&&Date.parse(p.at)<=Date.parse(p.start+'-05:00')).map(p=>{
+ const end=shift(p.start,+p.h)
+ const ret=(asset,side)=>{
+ const bars=prices[asset]||[],x=bars.find(b=>b.t===p.start)?.o,y=bars.find(b=>b.t===end)?.o
+ return end<=now()&&x>0&&y>0?100*dir({side})*(y/x-1):null
+ }
+ const x=ret(p.asset,p.side),y=ret(p.otherPair,p.otherSide)
+ return {p,x,y,gap:x==null||y==null?null:x-y}
+ })
+ const done=rows.filter(r=>r.gap!=null)
+ return card('Flujos v2 · ¿Influye el conflicto?', '<p>'+done.length+' de '+rows.length+' tesis comparables en este ámbito. Incluye descartadas. Solo primeras versiones fijadas antes del inicio, con aperturas M5 exactas en ambos extremos. Diferencia = principal menos alternativa en puntos porcentuales. No mide P&L.</p>'+
+ table('Conflicto|Pares evaluados|Aciertos principal|Ventaja media (pp)',['Sí','No'].map(c=>{
+ const g=done.filter(r=>r.p.conflict===c)
+ return [c,g.length,g.filter(r=>r.x>0).length,n(avg(g.map(r=>r.gap)))]
+ }))+
+ table('Inicio Bogotá|Horas|Decisión|Conflicto|Principal|% firmado|Alternativa|% firmado|Dif. (pp)',rows.map(({p,x,y,gap})=>[p.start,p.h,p.choice,p.conflict,p.asset+' '+p.side,n(x),p.otherPair+' '+p.otherSide,n(y),n(gap)])))
+}
 function macro(){
  let a=theses().reverse(),v=a.find(x=>x.id===version)||{},code=v.code||'USD',d=sheet(code)
  return card(v.id?'Nueva versión · se conserva el original':'Nueva tesis · '+weekID,form('macro',
- field('code','Divisa',code,universe)+field('asset','Par de evaluación',v.asset||'EURUSD','text',true)+field('side','Pronóstico sobre el par',v.side,[['buy','Sube'],['sell','Baja']])+field('model','Modelo',v.model,models)+dt('start','Inicio en Bogotá')+field('h','Horizonte en horas',v.h||120,[4,24,48,72,120])+field('confidence','Confianza',v.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('thesis','Fundamento',v.thesis||getNote(code),'area',true)+field('news','Catalizador',v.news||d.catalyst)+field('invalid','Invalidación',v.invalid||d.fragility,'area',true)+['Consenso','Mi expectativa','Ya descontado','Alternativa','Política','Inflación','Empleo','Crecimiento','Rendimientos','COT'].map((l,i)=>field('m'+i,l,v['m'+i])).join(''),'Fijar pronóstico'))+
- card('Retorno a favor del pronóstico · %',`<p>Precios de apertura M5 importados. Las celdas vacías requieren una vela en ambos extremos. Las versiones y los registros retrospectivos se separan del acierto prospectivo.</p>`+table('Par|Inicio|Dirección|4 h|24 h|48 h|72 h|120 h|Registro',a.map(p=>[p.asset,p.start,p.side,...[4,24,48,72,120].map(h=>n(measure(p,h))),p.parent?'Revisión':p.retro?'Retrospectivo':'Inicial']))+
+ field('code','Divisa',code,universe)+field('asset','Par de evaluación',v.asset||'EURUSD','text',true)+field('side','Pronóstico sobre el par',v.side,[['buy','Sube'],['sell','Baja']])+field('model','Modelo',v.model,models)+dt('start','Inicio en Bogotá')+field('h','Horizonte en horas',v.h||120,[4,24,48,72,120])+field('confidence','Confianza',v.confidence||7,[1,2,3,4,5,6,7,8,9,10])+field('thesis','Fundamento',v.thesis||getNote(code),'area',true)+voiceBox()+flowFields()+field('news','Catalizador',v.news||d.catalyst)+field('invalid','Invalidación',v.invalid||d.fragility,'area',true)+['Consenso','Mi expectativa','Ya descontado','Alternativa','Política','Inflación','Empleo','Crecimiento','Rendimientos','COT'].map((l,i)=>field('m'+i,l,v['m'+i])).join(''),'Fijar pronóstico'))+
+ flowReport(a)+card('Retorno a favor del pronóstico · %',`<p>Precios de apertura M5 importados. Las celdas vacías requieren una vela en ambos extremos. Las versiones y los registros retrospectivos se separan del acierto prospectivo.</p>`+table('Par|Inicio|Dirección|4 h|24 h|48 h|72 h|120 h|Registro',a.map(p=>[p.asset,p.start,p.side,...[4,24,48,72,120].map(h=>n(measure(p,h))),p.parent?'Revisión':p.retro?'Retrospectivo':'Inicial']))+
  table('Convicción|Evaluables|Acierto %',group(a.filter(x=>!x.parent&&!x.retro&&measure(x,+x.h)!=null),'confidence').map(([k,g])=>[k,g.length,n(100*g.filter(x=>measure(x,+x.h)>0).length/g.length)])))+
  a.map(p=>card(p.asset+' · '+p.start+' · '+p.confidence+'/10',`<p>${e(p.thesis)} · Invalidación — ${e(p.invalid)}</p>${btn('Revisar tesis','version',p.id)}${btn('Crear plan','plan',p.id)}`+detail(p))).join('')
 }
@@ -236,10 +271,10 @@ const detail=x=>'<details><summary>Ficha completa</summary><pre>'+e(JSON.stringi
 const photo='<label>Captura opcional · PNG/JPEG<input type="file" accept="image/png,image/jpeg" name="photo"></label>'
 function planner(){
  let t=theses().find(x=>x.id===selected)||{},a=currentAccounts()[0],align=['','Neutral','Confirma','Contradice']
- return btn('Usar registro rápido','tab',9)+card('01   /   Tesis, cuenta y exposición',`<p>Manual 1.0 con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
+ return btn('Usar registro rápido','tab',9)+card('01   /   Tesis, cuenta y exposición',`<p>Manual de flujos v2 · Calculadora anterior con pausa experimental al 4% mensual. Incluye órdenes pendientes y reserva el riesgo inicial completo. Registra todas las posiciones de la cuenta. No envía órdenes.</p>`+
  form('plan',field('link','Tesis',t.id,[['','Independiente'],...theses().reverse().map(x=>[x.id,x.asset+' · '+x.start])])+field('account','Cuenta · una moneda',scope==='Real'?'':scope==='Forward'?'Demo':'Histórico','text',true)+field('idea','Idea compartida entre pares',t.origin||t.parent||t.id||'','text',true)+num('base','Saldo inicial semanal','')+num('monthBase','Saldo inicial mensual','')+num('pct','Riesgo %',.25)+field('asset','Símbolo',t.asset||'EURUSD','text',true)+field('side','Dirección',t.side,['buy','sell'])+dt('start','Inicio previsto')+dt('until','Fin del escenario',shift(now(),24))+field('eventAt','Cierre previo al dato','', 'datetime-local')+num('atr','ATR en precio · opcional','',false)+field('model','Modelo',t.model,['',...models])+field('confidence','Convicción',t.confidence||'',['',1,2,3,4,5,6,7,8,9,10])+field('news','Catalizador',t.news)+
- '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',['',...types])+field('tf','Marco','',['','M1','M3','M5','M15','M30','H1'])+field('session','Sesión','',['','Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['','Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
- '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['','Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['','Planificada','Espontánea'])+field('manual','Manual','1.0')+photo,'Guardar plan'))
+ '<h3>02   /   Ejecución y estructura</h3>'+num('entry','Entrada')+num('sl','Stop')+num('tp','Objetivo')+num('bos','Nivel BOS posterior','',false)+num('pip','Tamaño pip',t.asset?.endsWith('JPY')?.01:.0001)+num('pipValue','Valor pip por lote · verifica',10)+field('type','Confirmación','',['',...types])+field('tf','Marco','',['','M1','M3','M5','M15','M30','H1'])+field('session','Sesión','',['','Asia','Londres','Nueva York','Otra'])+field('zone','Zona','',['','HVN','LVN','POC','VAH','VAL','OB','FVG','Liquidez','Número redondo','Otra'])+field('tags','Confluencias adicionales')+['D1','H4','H1'].map(k=>field(k,k,'',['Sin evaluar','Alcista','Lateral','Bajista'])).join('')+field('vol','Volatilidad','',['','Media','Baja','Alta'])+field('cot','COT','',align)+field('yields','Bonos','',align)+field('strength','Fortaleza','',align)+voiceBox()+field('why','Entrada, cancelación e invalidación',t.invalid,'area',true)+
+ '<h3>03   /   Preparación</h3>'+field('mood','Estado','',['','Concentrado','Cansancio','FOMO','Estrés','Revancha','Presión económica'])+num('sleep','Sueño · horas','',false)+num('stress','Estrés 1–10','',false)+num('focus','Foco 1–10','',false)+field('intent','Origen','',['','Planificada','Espontánea'])+field('manual','Manual','2.0')+photo,'Guardar plan'))
 }
 function excursions(x){
  let a=path(x,prices[x.asset]||[],x.end),d=Math.abs(x.entry-x.sl)
@@ -578,6 +613,55 @@ function limits(f){
  if(cut.daily&&(!out.reset||cut.reset>out.reset)){out.daily=cut.daily;out.reset=cut.reset}
  return out
 }
+
+function voiceBox(){
+ return '<div style="grid-column:1/-1" data-voicebox><b>Dictado · Español (Colombia)</b><p>Di «tesis», «catalizador», «invalidación», «entrada», «gestión», «emoción» o «aprendizaje» antes de cada parte. Puedes escribir también. El navegador puede enviar audio a su servicio de reconocimiento. Evita datos privados.</p><button type="button" data-voice="start">Dictar</button> <button type="button" data-voice="stop" disabled>Detener</button><textarea aria-label="Borrador de voz" rows="3" placeholder="Borrador temporal · revisa antes de incorporar"></textarea><button type="button" data-voice="apply">Organizar y añadir</button> <span role="status"></span></div>'
+}
+function voiceParts(t){
+ const groups=new Map(),re=/(?:^|[\s.,;])(?:mi |nueva sección )?(tesis|catalizador|invalidaci[oó]n|entrada|gesti[oó]n|emoci[oó]n|aprendizaje|reflexi[oó]n|salida|error)(?=[\s:.,;]|$)\s*[:,.]?\s*/gi
+ let key='Nota',pos=0
+ function add(v){if(v.trim())groups.set(key,[groups.get(key),v.trim()].filter(Boolean).join(' '))}
+ for(const m of t.matchAll(re)){add(t.slice(pos,m.index));key=m[1][0].toUpperCase()+m[1].slice(1).toLowerCase();pos=m.index+m[0].length}
+ add(t.slice(pos))
+ return [...groups]
+}
+let voiceActive
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('button[data-voice]');if(!b)return
+ const box=b.closest('[data-voicebox]'),f=b.form,area=box.querySelector('textarea'),msg=box.querySelector('span'),[start,stop,apply]=box.querySelectorAll('button')
+ if(b.dataset.voice==='stop'){voiceActive?.stop();return}
+ if(b.dataset.voice==='apply'){
+ const parts=voiceParts(area.value)
+ if(!parts.length){msg.textContent='Añade texto antes de organizar.';return}
+ const pending=new Map()
+ for(const [k,v] of parts){
+ const tag=k.normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+ const name=f.dataset.form==='macro'?({Catalizador:'news',Invalidacion:'invalid'}[tag]||'thesis'):f.dataset.form==='plan'?'why':tag==='Emocion'?'feeling':'note'
+ const field=f.elements.namedItem(name)
+ if(!field){msg.textContent='Revisa el formulario.';return}
+ pending.set(field,[(pending.get(field)??field.value).trim(),k+': '+v].filter(Boolean).join('\n'))
+ }
+ for(const [el,v] of pending)if(el.maxLength>=0&&v.length>el.maxLength){msg.textContent='El texto supera el límite. Acorta el borrador.';return}
+ for(const [el,v] of pending){el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}))}
+ area.value='';msg.textContent='Texto añadido. Revisa los campos y guarda la ficha.';return
+ }
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(!SR){area.focus();msg.textContent='Usa Windows + H en el borrador.';return}
+ if(voiceActive)return
+ const r=new SR();r.lang='es-CO';r.continuous=true;r.interimResults=false
+ let failed=false
+ r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)area.value=(area.value+' '+e.results[i][0].transcript).trim()}
+ r.onerror=()=>{failed=true;msg.textContent='Revisa el permiso de micrófono o usa Windows + H.'}
+ const watch=setInterval(()=>{if(!box.isConnected||!box.getClientRects().length){clearInterval(watch);r.abort()}},400)
+ r.onend=()=>{clearInterval(watch);voiceActive=null;start.disabled=apply.disabled=false;stop.disabled=true;if(!failed)msg.textContent='Revisa el borrador y pulsa Organizar y añadir.'}
+ try{r.start();voiceActive=r;start.disabled=apply.disabled=true;stop.disabled=false;msg.textContent='Escuchando…'}catch{r.onerror();r.onend()}
+})
+document.addEventListener('submit',ev=>{
+ const box=ev.target.querySelector('[data-voicebox]')
+ if(box&&(!box.querySelector('[data-voice="stop"]').disabled||box.querySelector('textarea').value.trim())){
+ ev.preventDefault();ev.stopImmediatePropagation();box.querySelector('span').textContent='Detén el dictado y añade o borra el borrador antes de guardar.';box.scrollIntoView({block:'center'})
+ }
+},true)
 function noteTools(){
  return '<details><summary>Revisar reflexión en este navegador</summary><p>Preguntas por palabras clave o revisión opcional con Gemini Nano si Chrome ya dispone del modelo. La revisión usa solo el texto, sin enviarlo al servidor ni descargar modelos. No cambia tu ficha.</p>'+btn('Revisar texto','reviewText')+btn('Consultar IA local','localReview')+'<p id="diary-reply" role="status" style="white-space:pre-wrap"></p></details>'
 }
@@ -1102,7 +1186,7 @@ async function submit(f){
  return 'Importación completa · '+a.length
  }
  else{
- if(k==='macro'){p.parent=version;p.origin=theses().find(t=>t.id===version)?.origin||version;p.retro=p.start<now();p.week=weekID}
+ if(k==='macro'){prepareFlow(p);p.parent=version;p.origin=theses().find(t=>t.id===version)?.origin||version;p.retro=p.start<now();p.week=weekID}
  if(k==='plan'){
  if(scope!=='Histórico'&&p.start.slice(0,10)===bogotaDate()&&deskWeek(bogotaDate())===weekID)p.snapshot=snapDesk(p.asset,p.start,p.link).snapshot
  p.risk=+p.base*p.pct/100
@@ -1162,7 +1246,7 @@ function diaryPage(){
  compareManual(x)+enrichment(x)+card('Mi reflexión',form('reflection',field('stage','Momento',x.end?'Después':x.status==='Pendiente'?'Antes':'Durante',['Antes','Durante','Después'])+
  field('category','Clasificación',x.category||categories[0],categories)+field('feeling','¿Cómo me sentí?')+field('discipline','¿Seguí el plan?','',['','Sí','En parte','No'])+
  '<label style="grid-column:1/-1">Tesis, decisiones y aprendizaje<textarea name="note" required maxlength="15000" rows="5" placeholder="¿Qué vi? ¿Qué hice? ¿Qué repetiría o cambiaría?"></textarea></label>'+
- photo+'<p>En Windows, haz clic en el texto y pulsa Windows + H para dictar. Revisa la transcripción antes de guardar.</p>','Guardar reflexión')+
+ photo+voiceBox(),'Guardar reflexión')+
  noteTools()+'<p>Se conserva el borrador de texto en esta pestaña. Adjunta la captura antes de guardar. Mantenimiento queda fuera de las estadísticas de Investigación.</p>')+reflections(x)
 }
 function connectDiary(){
