@@ -1627,6 +1627,35 @@ body .workspace-simple{width:min(100%,var(--max))!important}
 
 </style>
 <link rel="stylesheet" href="journal.css?v=quick2">
+<style>
+.mdv{grid-column:1/-1;min-width:0;background:linear-gradient(125deg,#122831,#101924 70%);border:1px solid #30515d;border-radius:15px;padding:clamp(12px,2vw,21px);color:#e4eff6;font:14px/1.5 var(--sans);margin:8px 0;overflow-wrap:anywhere}
+.mdv .vr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:9px 0}
+.mdv .vr:first-child{margin-top:0}
+.mdv .vr strong{font-size:16px;color:#efffff}
+.mdv .vtag{font:600 11px monospace;color:#73e4cf;letter-spacing:1px}
+.mdv time{margin-left:auto;font:14px monospace}
+.mdv .vlight{width:9px;height:9px;border-radius:100%;background:#70909d}
+.mdv.active .vlight{background:#ff817a;box-shadow:0 0 0 5px #ff817a22}
+.mdv button[data-voice]{font:600 13px var(--sans);padding:9px 12px;border-radius:9px;border:1px solid #405463;color:#dfedf8;background:#1b2c39;cursor:pointer;display:inline-flex;align-items:center;gap:6px;width:auto;min-height:34px}
+.mdv button[data-voice=apply],.mdv button[data-voice=start]{background:#77e3cf;color:#092926;border-color:transparent}
+.mdv button[data-voice=stop]{background:#67383c;color:#ffe1dc}
+.mdv button[data-voice=tag]{font-size:12px;min-height:29px;padding:5px 10px;border-radius:20px;background:#132430;color:#acd0db}
+.mdv button:hover:not(:disabled){border-color:#8ff5dd;filter:brightness(1.15)}
+.mdv button:disabled{opacity:.48;cursor:default}
+.mdv [hidden]{display:none!important}
+.mdv textarea[aria-label]{background:#0c151d;border:1px solid #395362;color:#edf6f9;font:15px/1.6 var(--sans);padding:12px;border-radius:10px;resize:vertical;width:100%;box-sizing:border-box;min-height:108px}
+.mdv .vf,.mdv summary,.mdv details{color:#adc3d2;font-size:12px}
+.mdv summary{cursor:pointer}
+.mdv [role=status],.mdv .partial{color:#83e6d4;font-size:13px}
+.mdv .vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:8px;margin:10px 0}
+.mdv .vgrid div{padding:10px 12px;border-left:2px solid #62d4bc;background:#101b25;border-radius:5px;white-space:pre-wrap}
+.mdv .vgrid b{display:block;color:#80dccb;font-size:12px;margin-bottom:4px}
+.mdv .vr label{display:flex;flex-direction:row;align-items:center;gap:6px;color:#cfdee6;font-size:13px}
+.mdv input[type=checkbox]{width:16px;height:16px;accent-color:#72ddcb}
+#md-live{padding:12px 16px;border:1px solid var(--line-2);border-radius:10px;line-height:1.6}
+#md-live[data-old="1"]{background:#362b1b;border-color:#735938;color:#ffda96}
+.desk-bank .md-sources a{display:inline-block;padding:6px 10px;border:1px solid var(--line-2);border-radius:8px}
+</style>
 </head>
 <body>
 
@@ -5886,7 +5915,7 @@ function study(c){
   const driver={XAU:'Tipos reales, dólar, demanda y flujos',WTI:'Oferta, inventarios, demanda y OPEP+',SPX:'Beneficios, valoraciones, tipos y amplitud'};
   return `<div class="layout"><div>
     ${archive(c)}
-    ${card('Dictar ficha semanal',(typeof JPResearch!=='undefined'&&JPResearch.voiceBox?JPResearch.voiceBox():note('Recarga la página para activar el dictado.')) + note('Palabras clave adicionales · política, expectativas, datos, fortaleza, posicionamiento, evidencia, objeción, alternativa y horizonte. Al incorporar, la ficha guarda los cambios como borrador. Las secciones sin campo propio se añaden a la narrativa.'))}
+    ${card('Dictar ficha semanal · '+esc(c)+'',(typeof JPResearch!=='undefined'&&JPResearch.voiceBox?JPResearch.voiceBox('weekly',c):note('Recarga la página para activar el dictado.')) + note('Al incorporar, la ficha guarda los cambios como borrador. Las secciones sin campo propio se añaden a la narrativa.'))}
     ${card('01   '+(fx?'Política y datos':'Motores del activo'),fields('study',[
       ['policy',fx?'Banco central y tasa oficial':driver[c],fx?'Última decisión, mensaje y qué cambiaría la postura.':'Cambio reciente, mecanismo e impacto.'],
       ['priced','Qué descuenta el mercado','Instrumento, vencimiento, nivel, fecha y cambio de la curva.'],
@@ -6215,6 +6244,6 @@ function importDialog(){
 
 </script>
 <script src="bridge-core.js"></script>
-<script src="journal-cf9ae1fe.js?v=weekly-voice-20261231b"></script>
+<script src="journal-cf9ae1fe.js?v=voice-preview-20261231c"></script>
 </body>
 </html>
