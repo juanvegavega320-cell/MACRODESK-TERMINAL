@@ -1,23 +1,23 @@
 {
-  "asOf": "2026-12-31",
+  "asOf": "2027-01-01",
   "reports": [
     [
-      "ING THINK",
-      "USD EUR",
-      "Dic 2026 · T1–T2 2027",
-      "EUR/USD · El momento del giro",
-      "ING ve presión inicial sobre el euro por tipos reales elevados en EE. UU. Espera una recuperación a partir del segundo trimestre si ceden los temores de inflación.",
-      "¿La curva ya descuenta más subidas de las que espera ING?",
-      "https://think.ing.com/downloads/pdf/article/fx-too-early-to-bet-against-the-dollar#page=1"
+      "Scotiabank",
+      "USD",
+      "17 dic 2026 · 2027–28",
+      "USD · Un giro más tardío",
+      "Sitúa los recortes de la Fed en 2028. Una desaceleración más temprana en EE. UU. podría adelantar la debilidad del dólar.",
+      "Contrasta el calendario con National Bank.",
+      "https://www.scotiabank.com/content/dam/scotiabank/sub-brands/scotiabank-economics/english/documents/foreign-exchange-outlook/fxoutlookDecember2026.pdf#page=1"
     ],
     [
-      "MUFG",
-      "JPY USD",
-      "Dic 2026 · 2027",
-      "USD/JPY · Dos fases",
-      "MUFG contempla riesgo alcista hasta marzo por la Fed y la resistencia de EE. UU., seguido de una caída gradual al aumentar las expectativas de recortes.",
-      "¿Se está adelantando el giro de tipos?",
-      "https://www.mufgresearch.com/fx/jpy-monthly-december-2026/"
+      "HSBC",
+      "USD",
+      "14 dic 2026 · Informe del 11 dic · 2027",
+      "Dólar firme con margen de subida limitado",
+      "HSBC espera que los rendimientos estadounidenses sostengan al dólar. Si se frena la inversión tecnológica, la salida de capital extranjero de la bolsa estadounidense podría debilitarlo.",
+      "¿Los diferenciales de tasas siguen respaldando la apreciación del dólar?",
+      "https://www.expat.hsbc.com/wealth/insights/fx-insights/fx-viewpoint/usd-staying-strong-into-2027-on-yield-support/"
     ],
     [
       "National Bank of Canada",
@@ -29,18 +29,36 @@
       "https://www.nbc.ca/content/dam/bnc/taux-analyses/analyse-eco/mensuel/forex.pdf#page=1"
     ],
     [
-      "Scotiabank",
-      "USD",
-      "17 dic 2026 · 2027–28",
-      "USD · Un giro más tardío",
-      "Sitúa los recortes de la Fed en 2028. Una desaceleración más temprana en EE. UU. podría adelantar la debilidad del dólar.",
-      "Contrasta el calendario con National Bank.",
-      "https://www.scotiabank.com/content/dam/scotiabank/sub-brands/scotiabank-economics/english/documents/foreign-exchange-outlook/fxoutlookDecember2026.pdf#page=1"
+      "ING THINK",
+      "USD EUR",
+      "10 dic 2026 · T1–T2 2027",
+      "EUR/USD · El momento del giro",
+      "ING ve presión inicial sobre el euro por tipos reales elevados en EE. UU. Espera una recuperación a partir del segundo trimestre si ceden los temores de inflación.",
+      "¿La curva ya descuenta más subidas de las que espera ING?",
+      "https://think.ing.com/downloads/pdf/article/fx-too-early-to-bet-against-the-dollar#page=1"
+    ],
+    [
+      "ING THINK",
+      "XAU USD",
+      "9 dic 2026 · T1–T4 2027",
+      "Oro · Una recuperación por etapas",
+      "ING prevé que las tasas reales altas limiten al oro al inicio del año. La recuperación podría acelerarse desde el segundo trimestre si el mercado anticipa un recorte de la Fed para el cuarto.",
+      "¿Están cayendo los rendimientos reales antes de que se materialice el recorte?",
+      "https://think.ing.com/articles/hold-commodities-outlook-gold-recovery-to-build-through-2027"
+    ],
+    [
+      "MUFG",
+      "JPY USD",
+      "2 dic 2026 · 2027",
+      "USD/JPY · Dos fases",
+      "MUFG contempla riesgo alcista hasta marzo por la Fed y la resistencia de EE. UU., seguido de una caída gradual al aumentar las expectativas de recortes.",
+      "¿Se está adelantando el giro de tipos?",
+      "https://www.mufgresearch.com/fx/jpy-monthly-december-2026/"
     ],
     [
       "UBS",
       "GBP CHF",
-      "Nov 2026 · 2027",
+      "18 nov 2026 · 2027",
       "GBP y CHF · Carry",
       "UBS favorece la libra por rendimiento y contempla usar el franco como moneda de financiación de forma selectiva.",
       "¿Sigue contenida la volatilidad? No implica una recomendación específica de GBP/CHF.",
